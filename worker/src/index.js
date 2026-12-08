@@ -85,7 +85,8 @@ async function tokenReport(env, mint) {
   const sorted = [...ps].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const launch = sorted.find((p) => LAUNCHPADS.has(p.dex)) || null;
   const born = launch ? launch.created_at : sorted[0]?.created_at || null;
-  const grads = launch ? sorted.filter((p) => !LAUNCHPADS.has(p.dex) && Date.parse(p.created_at) >= Date.parse(launch.created_at)) : [];
+  // Bots open near-empty pools for most new tokens; a graduation pool holds real liquidity and opens after the launch minute.
+  const grads = launch ? sorted.filter((p) => !LAUNCHPADS.has(p.dex) && Date.parse(p.created_at) >= Date.parse(launch.created_at) + 60000 && (p.reserve_usd || 0) >= 1000) : [];
   const a = info?.data?.attributes || {};
   let chain = null;
   if (acct && !acct.error) {
