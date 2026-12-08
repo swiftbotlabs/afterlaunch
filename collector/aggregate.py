@@ -24,6 +24,7 @@ LIQ_MIN = 10000.0
 MAX_FIRST_AGE = 90.0
 MIN_N = 30
 GRAD_GAP_S = 60
+GRAD_MIN_RES = 1000  # USD in the destination pool when first seen
 # where each launchpad's bonding curve migrates to; other venues do not count as graduation
 GRAD_VENUES = {"pump-fun": {"pumpswap"}, "letsbonk-fun": {"raydium", "raydium-cpmm"}, "raydium-launchlab": {"raydium", "raydium-cpmm"},
                "meteora-dbc": {"meteora-damm-v2", "meteora"}, "bags-fm": {"meteora-damm-v2", "meteora"},
@@ -88,7 +89,9 @@ def main():
     launches = c.execute("""select address, dex, token, name, symbol, created_at, first_age_h, first_reserve, first_traders_h24
                             from pools where kind='launch'""").fetchall()
     dests = {}
-    for r in c.execute("select address, token, dex, created_at from pools where kind='dest'"):
+    # A graduation pool carries the liquidity raised on the curve. Most pools opened on these venues hold a few dollars:
+    # bots open them for any token, so only pools first seen with real liquidity count as a graduation.
+    for r in c.execute("select address, token, dex, created_at from pools where kind='dest' and coalesce(first_reserve, 0) >= ?", (GRAD_MIN_RES,)):
         dests.setdefault(r["token"], []).append(r)
     checks = {}
     for r in c.execute("""select k.address, k.target_age_h, k.age_h, k.reserve, k.vol_h24, k2.json

@@ -602,7 +602,7 @@ function renderMethod() {
   <h3>Definitions</h3>
   <p><b>Still trading</b>: at least $${d.vol_min_usd} of volume across all of the token's pools in the hour before the checkpoint (1 hour and 6 hours), the 6 hours before it (12 hours) or the 24 hours before it (a day and later). A reading taken well after its checkpoint is not used.</p>
   <p><b>Real liquidity</b>: at least $${fmtInt(d.liq_min_usd)} in one pool.</p>
-  <p><b>Graduated</b>: the token has a pool on its launchpad's migration venue (PumpSwap for pump.fun, Raydium for LetsBonk and LaunchLab, Meteora DAMM v2 for Meteora DBC and Bags), opened at least a minute after launch. A pool opened in the same minute as the launch is a multi-venue launch, not a graduation.</p>
+  <p><b>Graduated</b>: the token has a pool on its launchpad's migration venue (PumpSwap for pump.fun, Raydium for LetsBonk and LaunchLab, Meteora DAMM v2 for Meteora DBC and Bags), opened at least a minute after launch and holding at least $1,000 when first seen. A pool opened in the same minute as the launch is a multi-venue launch, not a graduation, and bots open pools holding a few dollars for almost every new token, so those do not count either.</p>
   <p><b>Copy</b>: a launch whose name, ignoring case and spacing, was used by another launch in the 24 hours before it.</p>
   <p><b>Half-life</b>: the age at which the still-trading share crosses 50%, interpolated on a log time scale between checkpoints.</p>
   <h3>What keeps the numbers honest</h3>
@@ -680,7 +680,7 @@ function reportFindings() {
   const g = lps.map((l) => ({ l, p: [...l.curve].reverse().find((c) => c.grad != null && c.n >= 100) })).filter((x) => x.p);
   if (g.length >= 2) {
     F.push({ id: "graduation", title: `Graduating is rare everywhere, but how rare depends on the launchpad.`,
-      body: `Graduation means the token left its bonding curve for a real pool on the launchpad's migration venue, at least a minute after launch.`,
+      body: `Graduation means the token left its bonding curve for a pool with real liquidity on the launchpad's migration venue. Bots open near-empty pools for almost every new token; those are not counted.`,
       viz: hbars(g.map(({ l, p }) => ({ label: l.name, v: p.grad, note: `by ${TLABEL[p.t]}, ${fmtInt(p.n)} tokens`, col: colorFor(lpColorIndex(l.id)) }))),
       src: "Pools on each launchpad's migration venue" });
   }
