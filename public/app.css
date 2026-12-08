@@ -179,3 +179,24 @@ form.find input::placeholder { color: var(--ink-3); }
 .k.alive { background: var(--line); } .k.grad { background: var(--grad); } .k.dead { background: var(--dead); }
 .hbar { display: block; height: 8px; border-radius: 4px; margin: 0 0 4px; }
 .hbar.list { background: var(--dead); } .hbar.true { background: var(--line); }
+
+/* report */
+.report .kicker { font: 500 14px var(--sans); color: var(--ink-2); margin: 0 0 6px; }
+.findings { list-style: none; padding: 0; margin: 28px 0 0; counter-reset: f; }
+.finding { counter-increment: f; border-top: 1px solid var(--rule); padding: 22px 0 18px; scroll-margin-top: 12px; }
+.finding h2 { margin: 0 0 8px; font-size: clamp(22px, 3.2vw, 30px); line-height: 1.18; max-width: 30ch; }
+.finding h2::before { content: counter(f); display: block; font: 600 13px var(--sans); color: var(--line); margin-bottom: 6px; }
+.finding > p { max-width: 62ch; color: var(--ink-2); margin: 0 0 14px; }
+.hbars { display: grid; gap: 10px; margin: 6px 0 12px; max-width: 720px; }
+.hb-row { display: grid; grid-template-columns: minmax(110px, 30%) 1fr auto; gap: 10px; align-items: center; font-size: 14px; }
+.hb-track { height: 10px; background: var(--grid); border-radius: 5px; overflow: hidden; }
+.hb-fill { display: block; height: 100%; border-radius: 5px; }
+.hb-v { font-variant-numeric: tabular-nums; min-width: 4.5em; text-align: right; }
+.hb-v .n { display: block; font-size: 12px; color: var(--ink-3, var(--ink-2)); }
+.dotrow { display: flex; flex-wrap: wrap; gap: 3px; max-width: 720px; margin: 6px 0 12px; }
+.dotrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--dead); opacity: .5; }
+.dotrow i[style] { opacity: 1; transform: scale(1.4); }
+.linkbtn { margin-left: auto; font: 500 13px var(--sans); background: none; border: 0; color: var(--line); cursor: pointer; padding: 4px 0; }
+@media (max-width: 560px) { .hb-row { grid-template-columns: 1fr auto; } .hb-l { grid-column: 1 / -1; } }
+#main:focus { outline: none; }
+@media (max-width: 420px) { .top nav { gap: 0; } .top nav a { font-size: 14px; padding: 6px 5px; } }

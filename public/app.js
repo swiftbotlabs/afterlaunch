@@ -619,12 +619,97 @@ function renderMethod() {
   </div>${src("")}`;
 }
 
+/* ---------- the report: dated findings, every number live from stats.json ---------- */
+function hbars(rows, opts = {}) {
+  const max = opts.max ?? Math.max(...rows.map((r) => r.v ?? 0), 0.0001);
+  return `<div class="hbars">${rows.map((r) => `<div class="hb-row"><span class="hb-l">${esc(r.label)}</span>
+    <span class="hb-track"><span class="hb-fill" style="width:${Math.max(0.6, (100 * (r.v ?? 0)) / max)}%;background:${r.col || "var(--line)"}"></span></span>
+    <span class="hb-v">${fmtPct(r.v)}${r.note ? `<span class="n">${esc(r.note)}</span>` : ""}</span></div>`).join("")}</div>`;
+}
+function dotRow(n, k, col) {
+  // one dot per launch; the k survivors are spread through the row so they read as rare, not as a block
+  const pos = new Set(Array.from({ length: k }, (_, i) => Math.floor(((i + 0.5) * n) / Math.max(1, k))));
+  let s = "";
+  for (let i = 0; i < n; i++) s += `<i${pos.has(i) ? ` style="background:${col}"` : ""}></i>`;
+  return `<div class="dotrow" role="img" aria-label="${k} of ${n} launches still trading">${s}</div>`;
+}
+function reportFindings() {
+  const F = [];
+  const lps = withCurve();
+  const pf = lpById("pump-fun");
+  const at = (lp, t, k = "trading") => point(lp, t)?.[k];
+  const big = lps.filter((l) => at(l, 1) != null && point(l, 1).n >= 100);
+  if (pf && at(pf, 1) != null) {
+    F.push({ id: "hour-one", title: `An hour after launch, ${fmtPct(100 - at(pf, 1))} of pump.fun tokens have already stopped trading.`,
+      body: `We count a token as trading when it does at least $${fmtInt(STATS.definitions.vol_min_usd)} of volume in the hour before a checkpoint. By the first checkpoint, most launches have already gone quiet, and the other launchpads are no gentler.`,
+      viz: hbars(big.map((l) => ({ label: l.name, v: at(l, 1), note: `${fmtInt(point(l, 1).n)} tokens`, col: colorFor(lpColorIndex(l.id)) })), { max: 100 }),
+      src: "Still trading one hour after launch" });
+  }
+  const six = lps.filter((l) => at(l, 6) != null && point(l, 6).n >= 100);
+  if (pf && at(pf, 6)) {
+    const n = Math.round(100 / at(pf, 6));
+    F.push({ id: "six-hours", title: `Six hours in, about 1 pump.fun token in ${fmtInt(n)} is still trading.`,
+      body: `Between the first hour and the sixth, the curve falls off a cliff. What is left after six hours is close to what is left after a day.`,
+      viz: hbars(six.map((l) => ({ label: l.name, v: at(l, 6), note: `${fmtInt(point(l, 6).n)} tokens`, col: colorFor(lpColorIndex(l.id)) }))),
+      src: "Still trading six hours after launch" });
+  }
+  const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
+  if (lv && lv.true_trading > 0) {
+    const r = lv.listed_trading / lv.true_trading;
+    F.push({ id: "listings", title: `Market listings make month-old tokens look ${r >= 1.5 ? Math.round(r) + " times" : "much"} healthier than they are.`,
+      body: `Listings stop showing a pool a few days after it goes quiet. Count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}.`,
+      viz: hbars([{ label: "Counting listed pools", v: lv.listed_trading, note: `of ${fmtInt(lv.listed)} pools`, col: "var(--dead)" },
+        { label: "Counting every launch", v: lv.true_trading, note: `of ${fmtInt(lv.true_n)} launches`, col: "var(--line)" }]),
+      src: "Listed pools: CoinGecko API megafilter. Launches: Solana mainnet" });
+  }
+  const m = (STATS.chain_pumpfun || []).find((c) => c.days === 30);
+  if (m) {
+    const k = Math.round((m.trading * m.n) / 100);
+    F.push({ id: "a-month", title: `Of ${fmtInt(m.n)} pump.fun tokens launched a month ago, ${fmtInt(k)} still trade.`,
+      body: `A random sample of launches from 30 days ago, read straight from Solana, then checked against today's market. Each dot below is one launch.`,
+      viz: dotRow(m.n, k, "var(--line)"), src: "Launches sampled from Solana mainnet" });
+  }
+  const cc = pf?.copycats;
+  if (cc && cc.share != null) {
+    const o = cc.curves.original.find((x) => x.t === 24), c = cc.curves.clone.find((x) => x.t === 24);
+    F.push({ id: "copies", title: `${fmtPct(cc.share)} of pump.fun launches reuse a name from the day before.`,
+      body: o && c ? `Copies do slightly worse: a day after launch, ${fmtPct(c.trading)} of copies were still trading against ${fmtPct(o.trading)} of tokens that were first with their name.` : `A copy is a launch whose name, ignoring case and spacing, was used by another launch in the previous 24 hours.`,
+      viz: o && c ? hbars([{ label: "First of its name", v: o.trading, note: `${fmtInt(o.n)} tokens`, col: "var(--liquid)" }, { label: "A copy", v: c.trading, note: `${fmtInt(c.n)} tokens`, col: "var(--dead)" }]) : "",
+      src: "Still trading a day after launch. Names compared without case or spacing" });
+  }
+  const g = lps.map((l) => ({ l, p: [...l.curve].reverse().find((c) => c.grad != null && c.n >= 100) })).filter((x) => x.p);
+  if (g.length >= 2) {
+    F.push({ id: "graduation", title: `Graduating is rare everywhere, but how rare depends on the launchpad.`,
+      body: `Graduation means the token left its bonding curve for a real pool on the launchpad's migration venue, at least a minute after launch.`,
+      viz: hbars(g.map(({ l, p }) => ({ label: l.name, v: p.grad, note: `by ${TLABEL[p.t]}, ${fmtInt(p.n)} tokens`, col: colorFor(lpColorIndex(l.id)) }))),
+      src: "Pools on each launchpad's migration venue" });
+  }
+  return F;
+}
+function renderReport(focus) {
+  const F = reportFindings();
+  const tot24 = STATS.launchpads.reduce((s, l) => s + l.launched_24h, 0);
+  main.innerHTML = `<article class="report">
+  <p class="kicker">The Afterlaunch Report, ${fmtDate(STATS.generated_at)}</p>
+  <h1>How long new Solana tokens last</h1>
+  <p class="lede">${fmtInt(tot24)} tokens launched on the Solana launchpads we track in the last 24 hours. We follow every one from launch, the dead included. These are today's findings. Every number on this page updates with the data.</p>
+  <ol class="findings">${F.map((f) => `<li id="f-${f.id}" class="finding">
+    <h2>${f.title}</h2><p>${f.body}</p>${f.viz}
+    <div class="src">${CG_LINK}<span>${esc(f.src)}</span><button class="linkbtn" type="button" data-share="${f.id}">Copy link</button></div></li>`).join("")}</ol>
+  <p class="small">How each number is measured: <a href="#/method">Method</a>. Updated ${fmtWhen(STATS.generated_at)}.</p>
+  </article>`;
+  main.querySelectorAll("[data-share]").forEach((b) => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(`${location.origin}/#/report/${b.dataset.share}`); b.textContent = "Link copied"; } catch (e) { b.textContent = "Copy failed"; }
+  }));
+  if (focus) document.getElementById("f-" + focus)?.scrollIntoView();
+}
+
 /* ---------- router ---------- */
 async function route() {
   const h = location.hash.replace(/^#\/?/, "");
   const [page, arg] = h.split("/");
   document.querySelectorAll("[data-nav]").forEach((a) => a.removeAttribute("aria-current"));
-  const nav = { "": "home", lp: "home", check: "check", token: "check", wallet: "wallet", method: "method" }[page || ""];
+  const nav = { "": "home", report: "report", lp: "home", check: "check", token: "check", wallet: "wallet", method: "method" }[page || ""];
   document.querySelector(`[data-nav="${nav}"]`)?.setAttribute("aria-current", "page");
   drawChart = null;
   try { await loadStats(); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
@@ -634,8 +719,9 @@ async function route() {
   else if (page === "wallet" && arg) await renderWalletReport(arg);
   else if (page === "wallet") renderWallet();
   else if (page === "method") renderMethod();
+  else if (page === "report") renderReport(arg);
   else { await loadCohort(); renderHome(); }
-  if (page) { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  if (page && !(page === "report" && arg)) { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
 }
 addEventListener("hashchange", route);
 matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", route);
