@@ -1,0 +1,9 @@
+.dev.vars
+.env
+node_modules/
+.wrangler/
+*.db
+*.db-*
+/data/
+__pycache__/
+collector/run.sh

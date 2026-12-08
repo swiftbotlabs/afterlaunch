@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halflife chart</title>
+<link rel="stylesheet" href="/app.css">
+<style>
+  body { background: var(--sheet); }
+  .emb { padding: 14px 14px 10px; max-width: 760px; }
+  .emb h1 { font-size: 20px; margin: 0 0 2px; max-width: none; }
+  .emb p { margin: 0 0 8px; font-size: 14px; color: var(--ink-2); }
+</style>
+</head>
+<body>
+<div class="emb">
+  <h1 id="t">Token survival</h1>
+  <p id="s"></p>
+  <div id="chart" class="chart-wrap" style="border:0;padding:0;background:none"></div>
+  <div class="src"><a class="cg" href="https://www.coingecko.com/en/api?utm_source=halflife&amp;utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="16" height="16">Data by CoinGecko API</a><a id="more" href="/" target="_blank" rel="noopener">Live on Halflife</a></div>
+</div>
+<script type="module">
+const CHECKS = [1, 6, 12, 24, 72, 168, 336, 720];
+const LBL = { 0: "0", 1: "1h", 6: "6h", 12: "12h", 24: "1d", 72: "3d", 168: "7d", 336: "14d", 720: "30d" };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const id = new URLSearchParams(location.search).get("lp") || "pump-fun";
+const r = await fetch("/api/stats").catch(() => null);
+const st = r && r.ok ? await r.json() : await (await fetch("/data/stats.json")).json();
+const lp = st.launchpads.find((l) => l.id === id);
+const el = document.getElementById("chart");
+document.getElementById("more").href = "/#/lp/" + encodeURIComponent(id);
+if (!lp || lp.curve.length < 2) {
+  el.innerHTML = "<p>No survival curve for this launchpad yet.</p>";
+} else {
+  document.getElementById("t").textContent = `How long ${lp.name} tokens last`;
+  const d1 = lp.curve.find((c) => c.t === 24);
+  document.getElementById("s").textContent = `${lp.launched_24h.toLocaleString("en-US")} launched in the last 24 hours.` + (d1 ? ` ${d1.trading}% still trading after a day (${d1.n.toLocaleString("en-US")} tokens followed).` : "");
+  const draw = () => {
+    const W = Math.max(280, el.clientWidth), H = Math.round(Math.min(300, W * 0.5)), L = 36, R = 10, T = 10, B = 26;
+    const xs = [0, ...CHECKS], xi = (t) => L + (xs.indexOf(t) / (xs.length - 1)) * (W - L - R), y = (p) => T + (1 - p / 100) * (H - T - B);
+    const pts = [{ t: 0, v: 100 }, ...lp.curve.map((c) => ({ t: c.t, v: c.trading }))];
+    let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(lp.name)} survival curve">`;
+    for (const p of [0, 50, 100]) s += `<line class="gridl" x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}"/><text x="${L - 6}" y="${y(p) + 4}" text-anchor="end">${p}%</text>`;
+    xs.forEach((t) => (s += `<text x="${xi(t)}" y="${H - 8}" text-anchor="middle">${LBL[t]}</text>`));
+    s += `<path class="curve" style="stroke:var(--line)" d="${pts.map((p, i) => `${i ? "L" : "M"}${xi(p.t)},${y(p.v)}`).join("")}"/>`;
+    pts.slice(1).forEach((p) => (s += `<circle cx="${xi(p.t)}" cy="${y(p.v)}" r="3" fill="var(--line)"><title>${p.v}% at ${LBL[p.t]}</title></circle>`));
+    el.innerHTML = s + "</svg>";
+  };
+  draw();
+  addEventListener("resize", draw);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Halflife: how long Solana tokens survive</title>
+<meta name="description" content="Live survival data for every new Solana token, launchpad by launchpad: how many are still trading, still liquid and graduated after 6 hours, a day, a week and a month. Data by CoinGecko API.">
+<meta property="og:title" content="Halflife: how long Solana tokens survive">
+<meta property="og:description" content="Live survival curves for pump.fun, LetsBonk, Meteora, Raydium LaunchLab, Bags and more. Check any token against the base rate.">
+<meta property="og:image" content="/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F3F5F1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F151B" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="#/" aria-label="Halflife home">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 5v22h26" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 8h5v6h5v5h5v3h6" fill="none" stroke="var(--line)" stroke-width="2.6" stroke-linejoin="round"/></svg>
+    <span>Halflife</span>
+  </a>
+  <nav aria-label="Main">
+    <a href="#/" data-nav="home">Launchpads</a>
+    <a href="#/check" data-nav="check">Token check</a>
+    <a href="#/wallet" data-nav="wallet">Wallet</a>
+    <a href="#/method" data-nav="method">Method</a>
+  </nav>
+</header>
+<main id="main" tabindex="-1"><p class="loading">Loading the latest survival data…</p></main>
+<footer class="foot">
+  <p>Halflife reads public market data. It is not financial advice, and it never asks you to sign anything.</p>
+  <p><a class="cg" href="https://www.coingecko.com/en/api?utm_source=halflife&amp;utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="18" height="18">Data by CoinGecko API</a></p>
+  <p>Mint and wallet reads come straight from Solana mainnet.</p>
+</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,223 @@
+// Halflife Worker: serves the static site and a small read-only API.
+// Secrets (wrangler secret put): COINGECKO_API_KEY, SOLANA_RPC_URL (optional; public RPC otherwise).
+// KV binding STATS (optional): key "stats" holds the latest stats.json pushed by the collector.
+
+const CG = "https://pro-api.coingecko.com/api/v3/onchain";
+const PUBLIC_RPC = "https://api.mainnet-beta.solana.com";
+const B58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const LAUNCHPADS = new Set(["pump-fun", "letsbonk-fun", "raydium-launchlab", "meteora-dbc", "bags-fm", "boop-fun",
+  "moonit", "heaven", "daos-fun", "printr-v2", "metadao", "stonkfun", "virtuals-solana", "clanker-solana", "wavebreak",
+  "token-mill", "moonshot", "memefun", "easya-kickstart", "zora"]);
+const TOKEN_PROGRAMS = ["TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"];
+
+function json(data, status = 200, maxAge = 60) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": `public, max-age=${maxAge}`,
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+async function cg(env, path) {
+  if (!env.COINGECKO_API_KEY) throw new Error("COINGECKO_API_KEY is not set");
+  const r = await fetch(CG + path, {
+    headers: { "x-cg-pro-api-key": env.COINGECKO_API_KEY, accept: "application/json" },
+    cf: { cacheTtl: 30, cacheEverything: true },
+  });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`data source returned ${r.status}`);
+  return r.json();
+}
+
+async function rpc(env, method, params, tries = 2) {
+  for (let i = 0; i < tries; i++) {
+    try { return await rpcOnce(env, method, params); } catch (e) {
+      if (i === tries - 1) throw e;
+      await new Promise((res) => setTimeout(res, 400));
+    }
+  }
+}
+
+async function rpcOnce(env, method, params) {
+  const r = await fetch(env.SOLANA_RPC_URL || PUBLIC_RPC, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  if (!r.ok) throw new Error(`Solana RPC returned ${r.status}`);
+  const d = await r.json();
+  if (d.error) throw new Error(`Solana RPC: ${d.error.message}`);
+  return d.result;
+}
+
+const num = (x) => (x == null || x === "" || isNaN(Number(x)) ? null : Number(x));
+
+function poolSummary(p) {
+  const a = p.attributes;
+  const tx = a.transactions || {};
+  return {
+    address: a.address,
+    name: a.name,
+    dex: p.relationships?.dex?.data?.id,
+    created_at: a.pool_created_at,
+    reserve_usd: num(a.reserve_in_usd),
+    fdv_usd: num(a.fdv_usd),
+    price_usd: num(a.base_token_price_usd),
+    vol_h1: num(a.volume_usd?.h1),
+    vol_h24: num(a.volume_usd?.h24),
+    tx_h24: (tx.h24?.buys || 0) + (tx.h24?.sells || 0),
+    change_h24: num(a.price_change_percentage?.h24),
+    base: p.relationships?.base_token?.data?.id?.split("_")[1],
+  };
+}
+
+async function tokenReport(env, mint) {
+  const [info, pools, acct] = await Promise.all([
+    cg(env, `/networks/solana/tokens/${mint}/info`),
+    cg(env, `/networks/solana/tokens/${mint}/pools?page=1&include=dex`),
+    rpc(env, "getAccountInfo", [mint, { encoding: "jsonParsed" }]).catch((e) => ({ error: String(e.message || e) })),
+  ]);
+  if (!info && !pools?.data?.length) return null;
+  const ps = (pools?.data || []).map(poolSummary).filter((p) => p.base === mint);
+  const sorted = [...ps].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  const launch = sorted.find((p) => LAUNCHPADS.has(p.dex)) || null;
+  const born = launch ? launch.created_at : sorted[0]?.created_at || null;
+  const grads = launch ? sorted.filter((p) => !LAUNCHPADS.has(p.dex) && Date.parse(p.created_at) >= Date.parse(launch.created_at)) : [];
+  const a = info?.data?.attributes || {};
+  let chain = null;
+  if (acct && !acct.error) {
+    const parsed = acct.value?.data?.parsed;
+    chain = parsed?.type === "mint"
+      ? {
+          program: acct.value.owner,
+          mint_authority: parsed.info.mintAuthority || null,
+          freeze_authority: parsed.info.freezeAuthority || null,
+          supply: parsed.info.supply,
+          decimals: parsed.info.decimals,
+        }
+      : { error: "not a token mint" };
+  } else if (acct?.error) {
+    chain = { error: acct.error };
+  }
+  const vol24 = ps.reduce((s, p) => s + (p.vol_h24 || 0), 0);
+  const vol1 = ps.reduce((s, p) => s + (p.vol_h1 || 0), 0);
+  const maxRes = ps.reduce((m, p) => Math.max(m, p.reserve_usd || 0), 0);
+  return {
+    mint,
+    name: a.name || launch?.name?.split(" / ")[0] || null,
+    symbol: a.symbol || null,
+    image: a.image_url && a.image_url !== "missing.png" ? a.image_url : null,
+    launchpad: launch?.dex || null,
+    launched_at: born,
+    age_h: born ? (Date.now() - Date.parse(born)) / 3.6e6 : null,
+    graduated: grads.length > 0,
+    graduated_to: grads.map((p) => p.dex),
+    pools: sorted.slice(0, 8),
+    activity: { vol_h1: vol1, vol_h24: vol24, max_reserve_usd: maxRes },
+    holders: a.holders ? { count: a.holders.count, top10_pct: num(a.holders.distribution_percentage?.top_10) } : null,
+    flags: {
+      mint_authority: a.mint_authority ?? null,
+      freeze_authority: a.freeze_authority ?? null,
+      honeypot: a.is_honeypot ?? null,
+      gt_score: num(a.gt_score),
+      socials: Boolean(a.twitter_handle || a.telegram_handle || (a.websites || []).length),
+    },
+    chain,
+    sources: {
+      coingecko: [`/onchain/networks/solana/tokens/${mint}/info`, `/onchain/networks/solana/tokens/${mint}/pools`],
+      solana: ["getAccountInfo (jsonParsed)"],
+    },
+    fetched_at: new Date().toISOString(),
+  };
+}
+
+async function walletReport(env, owner) {
+  const lists = await Promise.all(TOKEN_PROGRAMS.map((programId) =>
+    rpc(env, "getTokenAccountsByOwner", [owner, { programId }, { encoding: "jsonParsed" }])));
+  const holdings = new Map();
+  for (const l of lists) {
+    for (const v of l.value || []) {
+      const info = v.account?.data?.parsed?.info;
+      if (!info) continue;
+      const amt = Number(info.tokenAmount?.uiAmount || 0);
+      if (amt <= 0) continue;
+      holdings.set(info.mint, (holdings.get(info.mint) || 0) + amt);
+    }
+  }
+  const mints = [...holdings.keys()].slice(0, 90);
+  const tokens = [];
+  for (let i = 0; i < mints.length; i += 30) {
+    const chunk = mints.slice(i, i + 30);
+    const d = await cg(env, `/networks/solana/tokens/multi/${chunk.join(",")}?include=top_pools`);
+    const pools = new Map((d?.included || []).filter((x) => x.type === "pool").map((x) => [x.id, x]));
+    for (const t of d?.data || []) {
+      const a = t.attributes;
+      const top = (t.relationships?.top_pools?.data || []).map((r) => pools.get(r.id)).filter(Boolean).map(poolSummary);
+      const launch = top.filter((p) => LAUNCHPADS.has(p.dex)).sort((x, y) => Date.parse(x.created_at) - Date.parse(y.created_at))[0];
+      const born = top.map((p) => p.created_at).filter(Boolean).sort()[0] || null;
+      const vol24 = num(a.volume_usd?.h24) || 0;
+      const reserve = num(a.total_reserve_in_usd) || 0;
+      const price = num(a.price_usd);
+      const amount = holdings.get(a.address) || 0;
+      tokens.push({
+        mint: a.address, name: a.name, symbol: a.symbol,
+        amount, price_usd: price, value_usd: price != null ? price * amount : null,
+        vol_h24: vol24, reserve_usd: reserve,
+        launchpad: launch?.dex || null, launched_at: launch?.created_at || born,
+        status: vol24 >= 50 ? (reserve >= 10000 ? "alive" : "thin") : "dead",
+      });
+    }
+  }
+  const known = new Set(tokens.map((t) => t.mint));
+  const unknown = mints.filter((m) => !known.has(m)).length + Math.max(0, holdings.size - mints.length);
+  tokens.sort((x, y) => (y.value_usd || 0) - (x.value_usd || 0));
+  return {
+    owner, token_accounts: holdings.size, priced: tokens.length, unlisted: unknown, tokens,
+    sources: { solana: ["getTokenAccountsByOwner (SPL Token + Token-2022)"], coingecko: ["/onchain/networks/solana/tokens/multi/{addresses}"] },
+    fetched_at: new Date().toISOString(),
+  };
+}
+
+async function getStats(env, request) {
+  if (env.STATS) {
+    const s = await env.STATS.get("stats");
+    if (s) return new Response(s, { headers: { "content-type": "application/json", "cache-control": "public, max-age=120" } });
+  }
+  return env.ASSETS.fetch(new Request(new URL("/data/stats.json", request.url)));
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const p = url.pathname;
+    if (!p.startsWith("/api/")) return env.ASSETS.fetch(request);
+    if (request.method !== "GET") return json({ error: "Only GET is supported." }, 405);
+    const cache = caches.default;
+    const hit = await cache.match(request);
+    if (hit) return hit;
+    let res;
+    try {
+      if (p === "/api/stats") {
+        return getStats(env, request);
+      } else if (p.startsWith("/api/token/")) {
+        const mint = decodeURIComponent(p.slice(11));
+        if (!B58.test(mint)) return json({ error: "That is not a Solana token address." }, 400);
+        const r = await tokenReport(env, mint);
+        res = r ? json(r, 200, 60) : json({ error: "No market data for this token yet. New tokens appear within a few minutes of their first trade." }, 404, 30);
+      } else if (p.startsWith("/api/wallet/")) {
+        const owner = decodeURIComponent(p.slice(12));
+        if (!B58.test(owner)) return json({ error: "That is not a Solana wallet address." }, 400);
+        res = json(await walletReport(env, owner), 200, 120);
+      } else {
+        return json({ error: "Unknown endpoint." }, 404);
+      }
+    } catch (e) {
+      return json({ error: "Live data is unavailable right now. Try again in a minute.", detail: String(e.message || e).slice(0, 120) }, 502, 0);
+    }
+    ctx.waitUntil(cache.put(request, res.clone()));
+    return res;
+  },
+};

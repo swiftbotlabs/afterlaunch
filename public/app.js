@@ -1,0 +1,497 @@
+// Halflife front end. No framework, no build step.
+const $ = (s, el = document) => el.querySelector(s);
+const main = $("#main");
+const CHECKS = [1, 6, 12, 24, 72, 168, 336, 720];
+const TLABEL = { 0: "launch", 1: "1h", 6: "6h", 12: "12h", 24: "1 day", 72: "3 days", 168: "7 days", 336: "14 days", 720: "30 days" };
+const TSHORT = { 0: "0", 1: "1h", 6: "6h", 12: "12h", 24: "1d", 72: "3d", 168: "7d", 336: "14d", 720: "30d" };
+const TWORD = { 1: "an hour", 6: "6 hours", 12: "12 hours", 24: "a day", 72: "3 days", 168: "a week", 336: "two weeks", 720: "a month" };
+const PALETTE = ["#2F55D4", "#D2542F", "#0F7B6C", "#8A4FC4", "#C98A00", "#2B8BB8", "#B0417B", "#5D7A1F"];
+const PALETTE_DARK = ["#7D9BFF", "#FF8A66", "#45C2A8", "#C59BFF", "#F0BE4A", "#6CC4EE", "#F07DB6", "#A9CF5E"];
+const METRICS = { trading: "Still trading", liquid: "$10k+ liquidity", grad: "Graduated" };
+const EXAMPLE_TOKENS = [];
+let STATS = null;
+let state = { metric: "trading", shown: null };
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtInt = (n) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
+const fmtPct = (p, d) => (p == null ? "–" : (p < 1 && p > 0 ? p.toFixed(d ?? 2) : p < 10 ? p.toFixed(d ?? 1) : Math.round(p)) + "%");
+const fmtUsd = (n) => {
+  if (n == null) return "–";
+  if (n >= 1e9) return "$" + (n / 1e9).toFixed(1) + "B";
+  if (n >= 1e6) return "$" + (n / 1e6).toFixed(1) + "M";
+  if (n >= 1e4) return "$" + Math.round(n / 1e3) + "k";
+  if (n >= 1000) return "$" + (n / 1e3).toFixed(1) + "k";
+  if (n >= 1) return "$" + n.toFixed(0);
+  if (n > 0) return "$" + n.toPrecision(2);
+  return "$0";
+};
+const fmtAge = (h) => {
+  if (h == null) return "unknown age";
+  if (h < 1) return Math.max(1, Math.round(h * 60)) + " minutes";
+  if (h < 48) return Math.round(h) + (Math.round(h) === 1 ? " hour" : " hours");
+  if (h < 24 * 60) return Math.round(h / 24) + " days";
+  if (h < 24 * 730) return Math.round(h / 24 / 30.4) + " months";
+  return (h / 24 / 365).toFixed(1) + " years";
+};
+const fmtHalf = (hl) => {
+  if (!hl) return "–";
+  if (hl.lt) return "under " + (TLABEL[hl.lt] || hl.lt + "h");
+  const h = hl.h;
+  return h < 2 ? Math.round(h * 60) + " min" : h < 48 ? (h < 10 ? h.toFixed(1) : Math.round(h)) + " h" : (h / 24).toFixed(1) + " days";
+};
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const fmtDate = (iso) => { const d = new Date(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+const fmtWhen = (iso) => { const d = new Date(iso); return `${fmtDate(iso)}, ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`; };
+const dark = () => matchMedia("(prefers-color-scheme: dark)").matches && document.documentElement.dataset.theme !== "light";
+const colorFor = (i) => (dark() ? PALETTE_DARK : PALETTE)[i % PALETTE.length];
+
+const CG_LINK = `<a class="cg" href="https://www.coingecko.com/en/api?utm_source=halflife&utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="16" height="16">Data by CoinGecko API</a>`;
+const src = (extra) => `<div class="src">${CG_LINK}<span>${extra || ""}</span></div>`;
+
+async function loadStats() {
+  if (STATS) return STATS;
+  for (const u of ["/api/stats", "/data/stats.json"]) {
+    try {
+      const r = await fetch(u, { cache: "no-store" });
+      if (r.ok) { STATS = await r.json(); return STATS; }
+    } catch (e) { /* try the next source */ }
+  }
+  throw new Error("The survival data could not be loaded. Refresh the page in a minute.");
+}
+
+const lpById = (id) => STATS?.launchpads.find((l) => l.id === id);
+const point = (lp, t) => lp?.curve.find((c) => c.t === t);
+const lpColorIndex = (id) => Math.max(0, STATS.launchpads.findIndex((l) => l.id === id));
+const withCurve = () => STATS.launchpads.filter((l) => l.curve.length >= 2);
+
+/* ---------- chart ---------- */
+function chartWidth() {
+  const el = document.querySelector(".chart-wrap") || main;
+  return (el.clientWidth || main.clientWidth || 360) - 26;
+}
+let resizeT;
+let drawChart = null; // set by the page that owns #chart
+function redraw() { const c = document.getElementById("chart"); if (c && drawChart) c.innerHTML = drawChart(); }
+addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(redraw, 150); });
+function curveChart(lps, metric, opts = {}) {
+  const W = Math.max(300, Math.min(1040, opts.w || chartWidth())), narrow = W < 560;
+  const H = opts.h || (narrow ? 260 : 360), L = 38, R = narrow ? 14 : 132, T = 12, B = 30;
+  const xs = [0, ...CHECKS];
+  const xi = (t) => L + (xs.indexOf(t) / (xs.length - 1)) * (W - L - R);
+  const y = (p) => T + (1 - p / 100) * (H - T - B);
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || "Survival curves")}">`;
+  for (const p of [0, 25, 50, 75, 100]) {
+    s += `<line class="gridl" x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}"/><text x="${L - 8}" y="${y(p) + 4}" text-anchor="end">${p}%</text>`;
+  }
+  xs.forEach((t, i) => {
+    s += `<text x="${xi(t)}" y="${H - 10}" text-anchor="middle">${(narrow ? TSHORT : TLABEL)[t]}</text>`;
+  });
+  if (metric === "trading") {
+    s += `<line class="half" x1="${L}" x2="${W - R}" y1="${y(50)}" y2="${y(50)}"/><text class="halftxt" x="${narrow ? W - R - 4 : W - R + 8}" y="${y(50) - 6}" text-anchor="${narrow ? "end" : "start"}">half-life</text>`;
+  }
+  const labels = [];
+  lps.forEach((lp) => {
+    const pts = [{ t: 0, v: 100 }, ...lp.curve.map((c) => ({ t: c.t, v: c[metric] }))].filter((p) => p.v != null);
+    if (metric !== "trading") pts.shift();
+    if (pts.length < 2 && metric === "trading") return;
+    if (!pts.length) return;
+    const col = colorFor(lpColorIndex(lp.id));
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+    const dim = state.shown && !state.shown.has(lp.id) ? " dim" : "";
+    s += `<path class="curve draw${dim}" style="stroke:${col};--len:1400" d="${d}"/>`;
+    pts.forEach((p) => { if (p.t) s += `<circle cx="${xi(p.t)}" cy="${y(p.v)}" r="3" fill="${col}" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(p.v)} at ${TLABEL[p.t]}</title></circle>`; });
+    const chain = lp.id === "pump-fun" && (metric === "trading" || metric === "grad") ? (STATS.chain_pumpfun || []).filter((c) => xs.includes(c.t) && !lp.curve.some((k) => k.t === c.t && k[metric] != null)) : [];
+    if (chain.length) {
+      const from = pts[pts.length - 1];
+      const cd = [from, ...chain.map((c) => ({ t: c.t, v: c[metric] }))].map((p, i) => `${i ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+      s += `<path class="curve${dim}" style="stroke:${col};stroke-dasharray:2 5" d="${cd}"/>`;
+      chain.forEach((c) => { s += `<circle cx="${xi(c.t)}" cy="${y(c[metric])}" r="3.5" fill="var(--sheet)" stroke="${col}" stroke-width="2" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(c[metric])} at ${TLABEL[c.t]} (on-chain sample of ${c.n} launches)</title></circle>`; });
+      pts.push({ t: chain[chain.length - 1].t, v: chain[chain.length - 1][metric] });
+    }
+    const last = pts[pts.length - 1];
+    if (!dim && !narrow) labels.push({ x: xi(last.t) + 8, y: y(last.v), text: lp.name, col });
+  });
+  labels.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 14) labels[i].y = labels[i - 1].y + 14;
+  labels.forEach((l) => { s += `<text class="lbl" x="${l.x}" y="${l.y + 4}" style="fill:${l.col}">${esc(l.text)}</text>`; });
+  return s + "</svg>";
+}
+
+function spark(lp) {
+  const pts = [{ t: 0, v: 100 }, ...lp.curve.map((c) => ({ t: c.t, v: c.trading }))];
+  const xs = [0, ...CHECKS];
+  const W = 72, H = 22;
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${((xs.indexOf(p.t) / (xs.length - 1)) * W).toFixed(1)},${(2 + (1 - p.v / 100) * (H - 4)).toFixed(1)}`).join("");
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${d}" fill="none" stroke="${colorFor(lpColorIndex(lp.id))}" stroke-width="1.8"/></svg>`;
+}
+
+/* ---------- auto-written note: every number comes from stats.json ---------- */
+function weeklyNote() {
+  const lps = withCurve();
+  if (!lps.length) return "";
+  const tot24 = STATS.launchpads.reduce((s, l) => s + l.launched_24h, 0);
+  const at = (lp, t) => point(lp, t)?.trading;
+  const best = [...lps].filter((l) => at(l, 24) != null).sort((a, b) => at(b, 24) - at(a, 24));
+  const big = [...lps].sort((a, b) => b.launched_24h - a.launched_24h)[0];
+  const parts = [];
+  parts.push(`<p>${fmtInt(tot24)} tokens launched on the Solana launchpads we track in the last 24 hours. ${esc(big.name)} alone accounted for ${fmtPct((100 * big.launched_24h) / Math.max(1, tot24))} of them.</p>`);
+  if (best.length >= 2) {
+    const a = best[0], z = best[best.length - 1];
+    parts.push(`<p>A day after launch, ${esc(a.name)} tokens were the most likely to still be trading (${fmtPct(at(a, 24))}, ${fmtInt(point(a, 24).n)} tokens observed). ${esc(z.name)} tokens were the least likely (${fmtPct(at(z, 24))}, ${fmtInt(point(z, 24).n)} observed).</p>`);
+  }
+  const hl = lps.filter((l) => l.half_life).map((l) => `${esc(l.name)} ${fmtHalf(l.half_life)}`);
+  if (hl.length) parts.push(`<p>Half-lives, the time until half of a launchpad's tokens stop trading: ${hl.join("; ")}.</p>`);
+  const pf = lpById("pump-fun");
+  const pr = pf?.predictors?.filter((r) => r["24"]);
+  if (pr && pr.length >= 2) {
+    const lo = pr[0], hi = pr[pr.length - 1];
+    parts.push(`<p>Early crowds matter. pump.fun tokens with ${esc(lo.bucket)} traders in their first hours were still trading a day later ${fmtPct(lo["24"].trading)} of the time; tokens with ${esc(hi.bucket)} traders, ${fmtPct(hi["24"].trading)}.</p>`);
+  }
+  return `<div class="note">${parts.join("")}</div>`;
+}
+
+/* ---------- pages ---------- */
+function headline() {
+  const tot24 = STATS.launchpads.reduce((s, l) => s + l.launched_24h, 0);
+  const pads = STATS.launchpads.filter((l) => l.launched_24h > 0).length;
+  const agg = (t, k) => {
+    let n = 0, a = 0;
+    for (const l of STATS.launchpads) { const p = point(l, t); if (p) { n += p.n; a += (p[k] * p.n) / 100; } }
+    return n >= 100 ? { pct: (100 * a) / n, n } : null;
+  };
+  const d1 = agg(24, "trading"), d1l = agg(24, "liquid"), h6 = agg(6, "trading");
+  let s = `<p class="lede">In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
+  if (d1) s += ` One day after launch, <b>${fmtPct(d1.pct)}</b> were still trading${d1l ? ` and <b>${fmtPct(d1l.pct)}</b> held $10,000 of liquidity` : ""}.`;
+  else if (h6) s += ` Six hours after launch, <b>${fmtPct(h6.pct)}</b> were still trading.`;
+  return s + "</p>";
+}
+
+function renderHome() {
+  const lps = withCurve();
+  if (!state.shown) state.shown = new Set(lps.slice(0, 5).map((l) => l.id));
+  const legend = lps.map((l) => `<button type="button" data-lp="${esc(l.id)}" aria-pressed="${state.shown.has(l.id)}"><i style="background:${colorFor(lpColorIndex(l.id))}"></i>${esc(l.name)}</button>`).join("");
+  const switcher = Object.entries(METRICS).map(([k, v]) => `<button type="button" data-metric="${k}" aria-pressed="${state.metric === k}">${v}</button>`).join("");
+  const rows = STATS.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length).map((l) => {
+    const p24 = point(l, 24), p168 = point(l, 168), p6 = point(l, 6);
+    const lastGrad = [...l.curve].reverse().find((c) => c.grad != null);
+    return `<tr><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td>
+      <td>${fmtInt(l.launched_24h)}</td>
+      <td>${fmtHalf(l.half_life)}</td>
+      <td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td>
+      <td>${p24 ? fmtPct(p24.trading) : "–"}</td>
+      <td>${p168 ? fmtPct(p168.trading) : "–"}</td>
+      <td class="hide-sm">${p24 ? fmtPct(p24.liquid) : "–"}</td>
+      <td class="hide-sm">${lastGrad ? fmtPct(lastGrad.grad) + `<span class="n">by ${TLABEL[lastGrad.t]}</span>` : "–"}</td>
+      <td class="hide-sm">${l.curve.length >= 2 ? spark(l) : ""}</td></tr>`;
+  }).join("");
+  main.innerHTML = `
+  <section class="hero">
+    <h1>Most new Solana tokens are gone within hours. Here is how long they last.</h1>
+    ${headline()}
+    <div class="chart-wrap">
+      <div class="metric-switch" role="group" aria-label="What to plot">${switcher}</div>
+      <div id="chart">${lps.length ? curveChart(lps, state.metric, { label: "Share of tokens " + METRICS[state.metric].toLowerCase() + " by age, per launchpad" }) : `<p class="empty">The first checkpoints are still being collected. Curves appear six hours after tracking starts.</p>`}</div>
+      <div class="legend" role="group" aria-label="Launchpads shown">${legend}</div>
+      ${src(`Updated ${fmtWhen(STATS.generated_at)}`)}
+    </div>
+  </section>
+  <h2>The life table</h2>
+  <p class="small">Share of each launchpad's tokens that were still trading at each age. Half-life is the age at which half of them had stopped. Tap a launchpad for its cohorts and what predicts survival.</p>
+  <div class="scroll"><table class="life">
+    <thead><tr><th>Launchpad</th><th>Launched, 24h</th><th>Half-life</th><th class="hide-sm">Trading at 6h</th><th>at 1 day</th><th>at 7 days</th><th class="hide-sm">$10k+ liquid at 1 day</th><th class="hide-sm">Graduated</th><th class="hide-sm"><span class="sr">Curve</span></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+  ${src(`${fmtInt(STATS.tokens_tracked)} tokens tracked since ${fmtDate(STATS.tracking_since)}`)}
+  ${copycatSection()}
+  ${longRunSection()}
+  <h2>This week in token survival</h2>
+  ${weeklyNote() || `<p class="empty">The note is written once a day of checkpoints is in.</p>`}
+  <h2>Check a token</h2>
+  <p class="small">Paste any Solana token address. You get its launchpad, its age, whether it is still trading, its on-chain risks and the survival odds for tokens like it.</p>
+  ${findForm("token")}
+  <h2>Tokens that made it</h2>
+  ${survivors()}
+  `;
+  bindFind();
+  main.querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => { state.metric = b.dataset.metric; renderHome(); }));
+  main.querySelectorAll("[data-lp]").forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.lp;
+    state.shown.has(id) ? state.shown.delete(id) : state.shown.add(id);
+    b.setAttribute("aria-pressed", state.shown.has(id));
+    redraw();
+  }));
+  drawChart = lps.length ? () => curveChart(withCurve(), state.metric, { label: "Share of tokens " + METRICS[state.metric].toLowerCase() + " by age, per launchpad" }) : null;
+  redraw();
+}
+
+function copycatSection() {
+  const pf = lpById("pump-fun");
+  const cc = pf?.copycats;
+  if (!cc || cc.share == null) return "";
+  const o = cc.curves.original, c = cc.curves.clone;
+  const ts = o.map((x) => x.t).filter((t) => c.some((y) => y.t === t));
+  const rows = ts.map((t) => {
+    const a = o.find((x) => x.t === t), b = c.find((x) => x.t === t);
+    return `<tr><td class="age">${TLABEL[t]}</td><td>${fmtPct(a.trading)}<span class="n">${fmtInt(a.n)} tokens</span></td><td>${fmtPct(b.trading)}<span class="n">${fmtInt(b.n)} tokens</span></td></tr>`;
+  }).join("");
+  return `<h2>Most launches are copies</h2>
+  <p class="lede" style="font-size:19px">${fmtPct(cc.share)} of pump.fun launches reuse the name of a token launched in the 24 hours before.</p>
+  ${rows ? `<div class="scroll"><table class="life"><thead><tr><th>Age</th><th>Still trading: first of its name</th><th>Still trading: a copy</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+  ${src("Names compared without case or spacing")}`;
+}
+
+function longRunSection() {
+  const ch = STATS.chain_pumpfun || [];
+  if (!ch.length) return "";
+  const rows = ch.map((c) => `<tr><td class="age">${c.days} ${c.days === 1 ? "day" : "days"}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}</td><td>${fmtPct(c.grad)}</td><td class="hide-sm">${fmtPct(c.listed)}</td></tr>`).join("");
+  const m = ch.find((c) => c.days === 30) || ch[ch.length - 1];
+  return `<h2>A month later</h2>
+  <p class="small">To see further back than our own registry, Halflife samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""}</p>
+  <div class="scroll"><table class="life"><thead><tr><th>Launched</th><th>Sampled</th><th>Still trading</th><th>Graduated</th><th class="hide-sm">Has market data</th></tr></thead><tbody>${rows}</tbody></table></div>
+  ${src("Launches sampled from Solana mainnet")}`;
+}
+
+function survivors() {
+  const s = STATS.survivors || [];
+  if (!s.length) return `<p class="empty">No token in our cohorts has reached three days with $10,000 of liquidity yet. The list fills in as the cohorts age.</p>`;
+  return `<p class="small">Tokens from our tracked cohorts that still held at least $10,000 of liquidity at their last checkpoint (3 days or older).</p>
+  <ul class="holdings">${s.slice(0, 12).map((t) => `<li><a href="#/token/${esc(t.token)}"><b>${esc(t.symbol || t.name || "Unnamed")}</b> ${esc(t.name && t.symbol !== t.name ? t.name : "")}</a><span class="st alive">${fmtUsd(t.reserve_usd)}</span>
+    <span class="sub">${esc(lpById(t.dex)?.name || t.dex)}, launched ${fmtDate(t.created_at)}, alive at ${TLABEL[t.age_checked_h]}</span></li>`).join("")}</ul>${src("Liquidity at the last checkpoint")}`;
+}
+
+function renderLaunchpad(id) {
+  const lp = lpById(id);
+  if (!lp) { main.innerHTML = `<h1>Unknown launchpad</h1><p><a href="#/">See all launchpads</a></p>`; return; }
+  const rows = lp.curve.map((c) => `<tr><td class="age">${TLABEL[c.t]}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}</td><td>${fmtPct(c.liquid)}</td><td>${fmtPct(c.grad)}</td></tr>`).join("");
+  const days = Object.entries(lp.launched_by_day).slice(-10);
+  const max = Math.max(1, ...days.map((d) => d[1]));
+  const daysHtml = days.map(([d, n]) => `<tr><td>${d}</td><td>${fmtInt(n)}</td><td style="text-align:left;width:50%"><span style="display:block;height:8px;border-radius:4px;background:${colorFor(lpColorIndex(id))};width:${(100 * n) / max}%"></span></td></tr>`).join("");
+  const pr = lp.predictors || [];
+  const prHtml = pr.length ? `<div class="scroll"><table class="life"><thead><tr><th>Traders in the first hours</th><th>Still trading at 1 day</th><th>at 3 days</th><th>at 7 days</th></tr></thead><tbody>
+    ${pr.map((r) => `<tr><td>${esc(r.bucket)}</td>${["24", "72", "168"].map((k) => `<td>${r[k] ? fmtPct(r[k].trading) + `<span class="n">${fmtInt(r[k].n)} tokens</span>` : "–"}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+    : `<p class="empty">Needs at least ${STATS.definitions.min_n} tokens per group. It fills in as cohorts age.</p>`;
+  const p24 = point(lp, 24);
+  main.innerHTML = `
+  <p class="small" style="margin-top:20px"><a href="#/">All launchpads</a></p>
+  <h1>${esc(lp.name)}</h1>
+  <p class="lede">${fmtInt(lp.launched_24h)} tokens launched here in the last 24 hours. Half-life: <b>${fmtHalf(lp.half_life)}</b>.${p24 ? ` A day after launch, ${fmtPct(p24.trading)} were still trading.` : ""}</p>
+  <div class="chart-wrap"><div id="chart"></div>${lp.curve.length >= 2 ? "" : `<p class="empty">Curve appears once two checkpoints have at least ${STATS.definitions.min_n} tokens.</p>`}${src(fmtInt(lp.tracked) + " tokens tracked")}</div>
+  <h2>Life table</h2>
+  <div class="scroll"><table class="life"><thead><tr><th>Age</th><th>Tokens observed</th><th>Still trading</th><th>$10k+ liquidity</th><th>Graduated</th></tr></thead><tbody>${rows || `<tr><td colspan="5">No checkpoint has enough tokens yet.</td></tr>`}</tbody></table></div>
+  ${src("")}
+  <h2>What predicts survival</h2>
+  <p class="small">Tokens grouped by how many unique traders they had in their first hours, then followed.</p>
+  ${prHtml}
+  <h2>Launches per day</h2>
+  <div class="scroll"><table class="life"><thead><tr><th>Day (UTC)</th><th>Tokens</th><th></th></tr></thead><tbody>${daysHtml}</tbody></table></div>
+  <p class="small muted">The first and last days are partial: tracking started mid-day, and today is not over.</p>
+  ${src("")}
+  <div class="share"><a class="btn ghost" href="/embed.html?lp=${encodeURIComponent(id)}" target="_blank" rel="noopener">Embed this chart</a></div>`;
+  drawChart = lp.curve.length >= 2 ? () => curveChart([lp], "trading", { label: lp.name + " survival curve" }) : null;
+  redraw();
+}
+
+function findForm(kind, value = "") {
+  const ph = kind === "token" ? "Token address, e.g. 9AGp…bonk" : "Wallet address";
+  return `<form class="find" data-kind="${kind}" novalidate>
+    <label class="sr" for="find-${kind}">${kind === "token" ? "Solana token address" : "Solana wallet address"}</label>
+    <input id="find-${kind}" name="q" autocomplete="off" spellcheck="false" placeholder="${ph}" value="${esc(value)}" inputmode="text">
+    <button class="btn" type="submit">${kind === "token" ? "Check token" : "Check wallet"}</button>
+    ${kind === "wallet" ? `<button class="btn ghost" type="button" data-connect>Use my wallet</button>` : ""}
+  </form><p class="err" data-err hidden></p>`;
+}
+
+function bindFind() {
+  main.querySelectorAll("form.find").forEach((f) => {
+    f.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = f.q.value.trim();
+      const err = f.nextElementSibling;
+      if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(q)) { err.hidden = false; err.textContent = "Paste a Solana address: 32 to 44 letters and digits, no spaces."; return; }
+      location.hash = (f.dataset.kind === "token" ? "#/token/" : "#/wallet/") + q;
+    });
+    const c = f.querySelector("[data-connect]");
+    if (c) c.addEventListener("click", connectWallet);
+  });
+}
+
+async function connectWallet() {
+  const err = main.querySelector("[data-err]");
+  const prov = window.phantom?.solana || window.solflare || window.backpack || window.solana;
+  if (!prov?.connect) { err.hidden = false; err.textContent = "No Solana wallet found in this browser. Paste your wallet address instead."; return; }
+  try {
+    const r = await prov.connect();
+    const pk = (r?.publicKey || prov.publicKey)?.toString();
+    if (pk) location.hash = "#/wallet/" + pk;
+  } catch (e) { err.hidden = false; err.textContent = "The wallet did not share its address. Paste it instead."; }
+}
+
+function renderCheck() {
+  main.innerHTML = `<h1>Check a token</h1>
+  <p class="lede">Before you buy a new token, see how tokens like it have fared. Paste its address.</p>
+  ${findForm("token")}
+  <p class="small">Read-only. Halflife never asks you to connect or sign.</p>`;
+  bindFind();
+}
+
+function baseRate(lpId, ageH) {
+  const lp = lpById(lpId);
+  if (!lp || !lp.curve.length) return null;
+  const now = lp.curve.filter((c) => c.t <= Math.max(1, ageH)).pop();
+  const next = lp.curve.find((c) => c.t > ageH && c.t >= 24) || lp.curve.find((c) => c.t > ageH);
+  return { lp, now, next };
+}
+
+async function renderToken(mint) {
+  main.innerHTML = `<p class="loading">Reading ${esc(mint.slice(0, 6))}… from CoinGecko and Solana…</p>`;
+  let t;
+  try {
+    const r = await fetch("/api/token/" + encodeURIComponent(mint));
+    t = await r.json();
+    if (!r.ok) throw new Error(t.error || "Lookup failed.");
+  } catch (e) {
+    main.innerHTML = `<h1>Check a token</h1><p class="err">${esc(e.message)}</p>${findForm("token", mint)}`; bindFind(); return;
+  }
+  const act = t.activity;
+  const trading = act.vol_h24 >= STATS.definitions.vol_min_usd;
+  const liquid = act.max_reserve_usd >= STATS.definitions.liq_min_usd;
+  const br = t.launchpad ? baseRate(t.launchpad, t.age_h || 0) : null;
+  const lpName = t.launchpad ? lpById(t.launchpad)?.name || t.launchpad : null;
+  const risks = [];
+  const chainMint = t.chain && !t.chain.error ? t.chain : null;
+  const cgFlag = (v) => (v === "yes" ? true : v === "no" ? false : null);
+  const mintAuth = chainMint ? chainMint.mint_authority : cgFlag(t.flags.mint_authority) ? "set" : null;
+  const freezeAuth = chainMint ? chainMint.freeze_authority : cgFlag(t.flags.freeze_authority) ? "set" : null;
+  const mintKnown = chainMint ? true : cgFlag(t.flags.mint_authority) !== null;
+  const freezeKnown = chainMint ? true : cgFlag(t.flags.freeze_authority) !== null;
+  const via = chainMint ? "" : " (CoinGecko API; Solana did not answer just now)";
+  if (mintAuth) risks.push("mint");
+  if (freezeAuth) risks.push("freeze");
+  if (t.holders?.top10_pct > 50) risks.push("holders");
+  if (t.flags.honeypot === "yes") risks.push("honeypot");
+  let cls = trading ? (liquid ? "alive" : "") : "dead";
+  if (risks.length) cls = "risk";
+  let verdict = `${esc(t.symbol || t.name || "This token")} is ${fmtAge(t.age_h)} old`;
+  verdict += lpName ? ` and launched on ${esc(lpName)}. ` : ". ";
+  verdict += trading ? `It is still trading: ${fmtUsd(act.vol_h24)} of volume in the last 24 hours` : `It has stopped trading: ${fmtUsd(act.vol_h24)} of volume in the last 24 hours`;
+  verdict += `, and its deepest pool holds ${fmtUsd(act.max_reserve_usd)}.`;
+  let odds = "";
+  if (br?.next) {
+    odds = `Of the ${esc(lpName)} tokens we followed, ${fmtPct(br.next.trading)} were still trading at ${TWORD[br.next.t]} (${fmtInt(br.next.n)} tokens).`;
+    if (br.now && br.now.t !== br.next.t) odds += ` At ${TWORD[br.now.t]} it was ${fmtPct(br.now.trading)}.`;
+    if (t.graduated) odds += ` This one has already graduated to ${esc([...new Set(t.graduated_to)].join(", "))}, which only ${fmtPct([...br.lp.curve].reverse().find((c) => c.grad != null)?.grad)} of its peers did.`;
+  } else if (t.launchpad) {
+    odds = "Survival odds for this launchpad appear once enough of its tokens have been followed.";
+  } else {
+    odds = "This token did not start on a launchpad we track, so there is no base rate for it.";
+  }
+  const li = (ok, text) => `<li class="${ok === null ? "na" : ok ? "" : "bad"}">${text}</li>`;
+  const checks = [
+    li(mintKnown ? !mintAuth : null, mintKnown ? (mintAuth ? `Mint authority is still set${chainMint ? ` (<span class="mono">${esc(mintAuth)}</span>)` : ""}. More tokens can be created at any time.${via}` : `Mint authority is revoked. No more tokens can be created.${via}`) : "Mint authority could not be read just now."),
+    li(freezeKnown ? !freezeAuth : null, freezeKnown ? (freezeAuth ? `Freeze authority is set${chainMint ? ` (<span class="mono">${esc(freezeAuth)}</span>)` : ""}. Holders' accounts can be frozen.${via}` : `Freeze authority is revoked. Your tokens cannot be frozen.${via}`) : "Freeze authority could not be read just now."),
+    li(t.holders?.count && t.holders.top10_pct != null ? t.holders.top10_pct <= 50 : null, t.holders?.count && t.holders.top10_pct != null ? `The top 10 holders own ${fmtPct(t.holders.top10_pct)} of the supply across ${fmtInt(t.holders.count)} holders.` : "Holder data is not available yet. CoinGecko adds it a little after launch."),
+    li(t.flags.socials ? true : null, t.flags.socials ? "Lists a website or social account." : "Lists no website or social account."),
+    li(t.flags.honeypot === "yes" ? false : t.flags.honeypot === "no" ? true : null, t.flags.honeypot === "yes" ? "Flagged as a possible honeypot: you may not be able to sell." : t.flags.honeypot === "no" ? "Not flagged as a honeypot." : "Honeypot status unknown."),
+  ].join("");
+  const pools = t.pools.map((p) => `<tr><td>${esc(lpById(p.dex)?.name || p.dex)}</td><td>${fmtDate(p.created_at)}</td><td>${fmtUsd(p.reserve_usd)}</td><td>${fmtUsd(p.vol_h24)}</td></tr>`).join("");
+  main.innerHTML = `
+  <div class="tokhead">${t.image ? `<img src="${esc(t.image)}" alt="" loading="lazy">` : ""}<div><h1>${esc(t.symbol || t.name || "Unnamed token")}</h1><div class="mono">${esc(t.mint)}</div></div></div>
+  <div class="verdict ${cls}"><p class="big">${verdict}</p><p>${odds}</p></div>
+  <dl class="facts">
+    <div><dt>Age</dt><dd>${fmtAge(t.age_h)}</dd></div>
+    <div><dt>Volume, 24h</dt><dd>${fmtUsd(act.vol_h24)}</dd></div>
+    <div><dt>Deepest pool</dt><dd>${fmtUsd(act.max_reserve_usd)}</dd></div>
+    <div><dt>Holders</dt><dd>${t.holders?.count ? fmtInt(t.holders.count) : "–"}</dd></div>
+  </dl>
+  ${src("Live, " + fmtWhen(t.fetched_at))}
+  <h2>On-chain checks</h2>
+  <ul class="checks">${checks}</ul>
+  <p class="small muted">Mint and freeze authority are read directly from the token's mint account on Solana mainnet. Holder and honeypot data: CoinGecko API.</p>
+  <h2>Pools</h2>
+  <div class="scroll"><table class="life"><thead><tr><th>Venue</th><th>Opened</th><th>Liquidity</th><th>Volume, 24h</th></tr></thead><tbody>${pools}</tbody></table></div>
+  ${src("")}
+  <div class="share"><button class="btn ghost" type="button" data-copy>Copy link</button><a class="btn ghost" href="#/check">Check another token</a></div>`;
+  const c = main.querySelector("[data-copy]");
+  c?.addEventListener("click", async () => { try { await navigator.clipboard.writeText(location.href); c.textContent = "Link copied"; } catch (e) { c.textContent = "Copy failed"; } });
+}
+
+function renderWallet() {
+  main.innerHTML = `<h1>Your wallet's graveyard</h1>
+  <p class="lede">See which of the tokens in a Solana wallet are still alive, which are thin, and which are dead.</p>
+  ${findForm("wallet")}
+  <p class="small">"Use my wallet" only asks your wallet app for its public address. Nothing is signed and nothing leaves your wallet.</p>`;
+  bindFind();
+}
+
+async function renderWalletReport(addr) {
+  main.innerHTML = `<p class="loading">Reading the wallet's token accounts from Solana…</p>`;
+  let w;
+  try {
+    const r = await fetch("/api/wallet/" + encodeURIComponent(addr));
+    w = await r.json();
+    if (!r.ok) throw new Error(w.error || "Lookup failed.");
+  } catch (e) {
+    main.innerHTML = `<h1>Your wallet's graveyard</h1><p class="err">${esc(e.message)}</p>${findForm("wallet", addr)}`; bindFind(); return;
+  }
+  const n = { alive: 0, thin: 0, dead: 0 };
+  w.tokens.forEach((t) => n[t.status]++);
+  const tot = w.tokens.length;
+  const fromPads = w.tokens.filter((t) => t.launchpad).length;
+  const deadPads = w.tokens.filter((t) => t.launchpad && t.status === "dead").length;
+  const list = w.tokens.map((t) => `<li><a href="#/token/${esc(t.mint)}"><b>${esc(t.symbol || "?")}</b> ${esc(t.name || "")}</a><span class="st ${t.status}">${t.status === "alive" ? "Alive" : t.status === "thin" ? "Thin" : "Dead"}</span>
+    <span class="sub">Worth ${fmtUsd(t.value_usd)}; ${fmtUsd(t.vol_h24)} traded in 24h; liquidity ${fmtUsd(t.reserve_usd)}${t.launchpad ? "; launched on " + esc(lpById(t.launchpad)?.name || t.launchpad) : ""}</span></li>`).join("");
+  main.innerHTML = `
+  <h1>${tot ? `${n.dead} of ${tot} tokens in this wallet are dead` : "No priced tokens in this wallet"}</h1>
+  <div class="mono">${esc(addr)}</div>
+  ${tot ? `<div class="bar" role="img" aria-label="${n.alive} alive, ${n.thin} thin, ${n.dead} dead"><span style="width:${(100 * n.alive) / tot}%;background:var(--liquid)"></span><span style="width:${(100 * n.thin) / tot}%;background:var(--grad)"></span><span style="width:${(100 * n.dead) / tot}%;background:var(--dead)"></span></div>
+  <p class="small">${n.alive} alive (trading, $10k+ liquidity), ${n.thin} thin (trading, little liquidity), ${n.dead} dead (under $50 traded in 24 hours).${fromPads ? ` ${fromPads} came from launchpads; ${deadPads} of those are dead.` : ""}${w.unlisted ? ` ${w.unlisted} more token accounts have no market data at all.` : ""}</p>` : ""}
+  <ul class="holdings">${list}</ul>
+  ${src("Token accounts read from Solana mainnet")}
+  <div class="share"><a class="btn ghost" href="#/wallet">Check another wallet</a></div>`;
+}
+
+function renderMethod() {
+  const d = STATS.definitions;
+  main.innerHTML = `<h1>How Halflife measures survival</h1>
+  <div class="note">
+  <p>Every hour, Halflife asks the CoinGecko API's on-chain megafilter for every pool opened on each Solana launchpad in the hour before: pump.fun, LetsBonk, Raydium LaunchLab, Meteora DBC, Bags, Moonshot and the rest. Each pool's base token joins our registry with its launch time and its first-hour numbers. It also records new pools on the venues tokens graduate to (PumpSwap, Raydium, Meteora DAMM v2, Orca), so a token that leaves its bonding curve is still followed.</p>
+  <p>At ${d.checkpoints_h.slice(1).map((t) => TLABEL[t]).join(", ")} after launch, Halflife re-reads every pool of every token, 50 pools per call, through the multi-pool endpoint. Dead pools stay in that endpoint, so the dead are counted too.</p>
+  <h3>Definitions</h3>
+  <p><b>Still trading</b>: at least $${d.vol_min_usd} of volume across all of the token's pools in the hour before the checkpoint (1 hour and 6 hours), the 6 hours before it (12 hours) or the 24 hours before it (a day and later). A reading taken well after its checkpoint is not used.</p>
+  <p><b>Real liquidity</b>: at least $${fmtInt(d.liq_min_usd)} in one pool.</p>
+  <p><b>Graduated</b>: the token has a pool on its launchpad's migration venue (PumpSwap for pump.fun, Raydium for LetsBonk and LaunchLab, Meteora DAMM v2 for Meteora DBC and Bags), opened at least a minute after launch. A pool opened in the same minute as the launch is a multi-venue launch, not a graduation.</p>
+  <p><b>Copy</b>: a launch whose name, ignoring case and spacing, was used by another launch in the 24 hours before it.</p>
+  <p><b>Half-life</b>: the age at which the still-trading share crosses 50%, interpolated on a log time scale between checkpoints.</p>
+  <h3>What keeps the numbers honest</h3>
+  <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Halflife counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
+  <p>No rate is shown for fewer than ${d.min_n} tokens. Every table lists how many tokens it is built on.</p>
+  <p>Tracking started on ${fmtWhen(STATS.tracking_since)}, with a backfill of the pools still listed at that time. The 14-day and 30-day checkpoints fill in as the cohorts age.</p>
+  <p>For comparison, CoinGecko's own research in June 2026 found that 68.67% of pump.fun tokens stopped trading on launch day and 4.55% were still traded after 90 days. Halflife extends that kind of study to every launchpad and keeps it live.</p>
+  <h3>A month back, straight from Solana</h3>
+  <p>Our registry only reaches back to the day tracking started. For older pump.fun cohorts, Halflife samples launches on-chain: every pump.fun launch is a Create transaction that involves the pump.fun mint authority account. For each target age it picks random moments in that day, lists the launch transactions just before each moment (<span class="mono">getSignaturesForAddress</span>), reads each one (<span class="mono">getTransaction</span>) to get the new mint, then asks the CoinGecko API what that token is doing today. Launches with no market data count as not trading.</p>
+  <h3>Where each number comes from</h3>
+  <p>Registry and checkpoints: CoinGecko API <span class="mono">/onchain/pools/megafilter</span> and <span class="mono">/onchain/networks/solana/pools/multi</span>. Token check: <span class="mono">/onchain/networks/solana/tokens/{address}/info</span> and <span class="mono">/pools</span>, plus <span class="mono">getAccountInfo</span> on the mint from Solana mainnet. Wallet: <span class="mono">getTokenAccountsByOwner</span> on Solana mainnet, then <span class="mono">/onchain/networks/solana/tokens/multi</span>.</p>
+  <p>${fmtInt(STATS.tokens_tracked)} tokens tracked so far.</p>
+  </div>${src("")}`;
+}
+
+/* ---------- router ---------- */
+async function route() {
+  const h = location.hash.replace(/^#\/?/, "");
+  const [page, arg] = h.split("/");
+  document.querySelectorAll("[data-nav]").forEach((a) => a.removeAttribute("aria-current"));
+  const nav = { "": "home", lp: "home", check: "check", token: "check", wallet: "wallet", method: "method" }[page || ""];
+  document.querySelector(`[data-nav="${nav}"]`)?.setAttribute("aria-current", "page");
+  drawChart = null;
+  try { await loadStats(); } catch (e) { main.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  if (page === "lp" && arg) renderLaunchpad(arg);
+  else if (page === "check") renderCheck();
+  else if (page === "token" && arg) await renderToken(arg);
+  else if (page === "wallet" && arg) await renderWalletReport(arg);
+  else if (page === "wallet") renderWallet();
+  else if (page === "method") renderMethod();
+  else renderHome();
+  if (page) { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+}
+addEventListener("hashchange", route);
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", route);
+route();
