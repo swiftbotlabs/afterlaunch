@@ -175,3 +175,5 @@ form.find input::placeholder { color: var(--ink-3); }
 .cohort-key .k { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 8px; vertical-align: 0; }
 .cohort-key .k:first-child { margin-left: 0; }
 .k.alive { background: var(--line); } .k.grad { background: var(--grad); } .k.dead { background: var(--dead); }
+.hbar { display: block; height: 8px; border-radius: 4px; margin: 0 0 4px; }
+.hbar.list { background: var(--dead); } .hbar.true { background: var(--line); }

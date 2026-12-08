@@ -81,6 +81,7 @@ def db():
     create table if not exists checks2(
       address text, target_age_h int, json text, primary key(address, target_age_h));
     create table if not exists first2(address text primary key, json text);
+    create table if not exists probes(dex text, age_h int, taken_at text, listed int, trading int, calls int);
     create table if not exists runs(kind text, started text, finished text, calls int, note text);
     create table if not exists tokeninfo(token text primary key, taken_at text, json text);
     """)
@@ -209,6 +210,27 @@ def run_checks(c, items):
             c.commit()
     return calls
 
+PROBE_AGES = [168, 336, 504, 720, 1080, 1440]  # the same ages as the on-chain sample (7-60 days)
+
+def probe(c, dex="pump-fun"):
+    """What a study built on the live pool listing would see: for a one-hour launch window at each age, how many
+    pools the megafilter still lists, and how many of those traded $50+ in the last 24 h."""
+    for age in PROBE_AGES:
+        listed = trading = calls = 0
+        for page in range(1, 101):
+            lo, hi = (age, age + 1) if age < 300 else (age - 12, age + 12)  # 24 h band once few pools are left
+            d = get("/pools/megafilter", {"networks": "solana", "dexes": dex, "pool_created_hour_min": lo,
+                                          "pool_created_hour_max": hi, "sort": "pool_created_at_desc", "page": page})
+            calls += 1
+            data = d.get("data", [])
+            listed += len(data)
+            trading += sum(1 for p in data if (attrs_row(p)["vol"] or 0) >= 50)
+            if len(data) < 20:
+                break
+        c.execute("insert into probes values(?,?,?,?,?,?)", (dex, age, iso(now_utc()), listed, trading, calls))
+        c.commit()
+        log(f"probe dex={dex} age={age}h listed={listed} trading={trading} calls={calls}")
+
 def one_pass(c):
     t0 = iso(now_utc())
     calls = enumerate_ages(c, 1, 2)
@@ -221,6 +243,10 @@ def one_pass(c):
     r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "aggregate.py")],
                        capture_output=True, text=True, timeout=900)
     log("aggregate rc=%d %s" % (r.returncode, (r.stdout or r.stderr).strip()[-200:]))
+    if r.returncode == 0:
+        r2 = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "og.py")],
+                            capture_output=True, text=True, timeout=300)
+        log("og rc=%d %s" % (r2.returncode, (r2.stdout or r2.stderr).strip()[-200:]))
     hook = os.environ.get("LT_PUBLISH")  # optional: script that pushes stats.json to the host
     if r.returncode == 0 and hook:
         p2 = subprocess.run([hook], capture_output=True, text=True, timeout=300)
@@ -237,6 +263,8 @@ def main():
         c.commit()
         # pools already past checkpoints at backfill time: record the current read as their check
         log(f"backfill {h1}-{h2} done calls={calls}")
+    elif mode == "probe":
+        probe(c)
     elif mode == "checks":
         items = due_checks(c, 100000)
         log(f"checks due={len(items)}"); log(f"calls={run_checks(c, items)}")
@@ -244,6 +272,8 @@ def main():
         while True:
             try:
                 one_pass(c)
+                if now_utc().hour % 6 == 0:
+                    probe(c)
             except Exception as e:
                 log("ERROR pass", repr(e)[:300])
             # sleep to next hour mark +5 min

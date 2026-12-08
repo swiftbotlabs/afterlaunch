@@ -295,8 +295,9 @@ function renderHome() {
     <thead><tr><th>Launchpad</th><th>Launched, 24h</th><th>Half-life</th><th class="hide-sm">Trading at 6h</th><th>at 1 day</th><th>at 7 days</th><th class="hide-sm">$10k+ liquid at 1 day</th><th class="hide-sm">Graduated</th><th class="hide-sm"><span class="sr">Curve</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
   ${src(`${fmtInt(STATS.tokens_tracked)} tokens tracked since ${fmtDate(STATS.tracking_since)}`)}
-  ${copycatSection()}
+  ${biasSection()}
   ${longRunSection()}
+  ${copycatSection()}
   <h2>This week in token survival</h2>
   ${weeklyNote() || `<p class="empty">The note is written once a day of checkpoints is in.</p>`}
   <h2>Check a token</h2>
@@ -332,6 +333,22 @@ function copycatSection() {
   <p class="lede" style="font-size:19px">${fmtPct(cc.share)} of pump.fun launches reuse the name of a token launched in the 24 hours before.</p>
   ${rows ? `<div class="scroll"><table class="life"><thead><tr><th>Age</th><th>Still trading: first of its name</th><th>Still trading: a copy</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
   ${src("Names compared without case or spacing")}`;
+}
+
+function biasSection() {
+  const lv = (STATS.listing_view || []).filter((x) => x.true_trading != null && !x.capped && x.listed >= 30);
+  if (!lv.length) return "";
+  const m = lv.find((x) => x.t === 720) || lv[lv.length - 1];
+  const ratio = m.true_trading > 0 ? m.listed_trading / m.true_trading : null;
+  const max = Math.max(...lv.map((x) => x.listed_trading), 1);
+  const bars = lv.map((x) => `<tr><td class="age">${TLABEL[x.t] || Math.round(x.t / 24) + " days"}</td>
+    <td style="text-align:left;width:38%"><span class="hbar list" style="width:${(100 * x.listed_trading) / max}%"></span>${fmtPct(x.listed_trading)}<span class="n">of ${fmtInt(x.listed)} pools still listed</span></td>
+    <td style="text-align:left;width:38%"><span class="hbar true" style="width:${Math.max(1, (100 * x.true_trading) / max)}%"></span>${fmtPct(x.true_trading)}<span class="n">of ${fmtInt(x.true_n)} launches</span></td></tr>`).join("");
+  return `<h2>Why other survival numbers look better</h2>
+  <p class="lede" style="font-size:19px">Count only the pools a listing still shows, and ${fmtPct(m.listed_trading)} of ${TWORD[m.t] || Math.round(m.t / 24) + " days"}-old pump.fun tokens seem to trade. Count every launch, and it is ${fmtPct(m.true_trading)}${ratio && ratio >= 1.5 ? `, ${ratio.toFixed(ratio < 10 ? 1 : 0)} times lower` : ""}.</p>
+  <p class="small">Market listings stop showing a pool a few days after it goes quiet, so a study built on them only sees the survivors. Afterlaunch takes its denominator from Solana itself: the launch transactions.</p>
+  <div class="scroll"><table class="life"><thead><tr><th>Age</th><th style="text-align:left">Counting listed pools</th><th style="text-align:left">Counting every launch</th></tr></thead><tbody>${bars}</tbody></table></div>
+  ${src("Listed pools: CoinGecko API megafilter. Launches: Solana mainnet")}`;
 }
 
 function longRunSection() {
@@ -380,7 +397,9 @@ function renderLaunchpad(id) {
   <div class="scroll"><table class="life"><thead><tr><th>Day (UTC)</th><th>Tokens</th><th></th></tr></thead><tbody>${daysHtml}</tbody></table></div>
   <p class="small muted">The first and last days are partial: tracking started mid-day, and today is not over.</p>
   ${src("")}
-  <div class="share"><a class="btn ghost" href="/embed.html?lp=${encodeURIComponent(id)}" target="_blank" rel="noopener">Embed this chart</a></div>`;
+  <div class="share"><button class="btn ghost" type="button" data-share="${esc(id)}">Copy share link</button><a class="btn ghost" href="/embed.html?lp=${encodeURIComponent(id)}" target="_blank" rel="noopener">Embed this chart</a></div>`;
+  const sb = main.querySelector("[data-share]");
+  sb?.addEventListener("click", async () => { try { await navigator.clipboard.writeText(location.origin + "/s/" + id); sb.textContent = "Link copied"; } catch (e) { sb.textContent = location.origin + "/s/" + id; } });
   drawChart = lp.curve.length >= 2 ? () => curveChart([lp], "trading", { label: lp.name + " survival curve" }) : null;
   redraw();
 }

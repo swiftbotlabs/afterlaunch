@@ -22,7 +22,7 @@ def half(hl):
     if not hl:
         return None
     if "lt" in hl:
-        return f"under {LBL.get(hl['lt'], str(hl['lt']) + 'h')}"
+        return {1: "an hour", 6: "6 hours", 12: "12 hours", 24: "a day"}.get(hl["lt"], LBL.get(hl["lt"], str(hl["lt"]) + "h"))
     h = hl["h"]
     return f"{round(h * 60)} minutes" if h < 2 else f"{h:.1f} hours" if h < 48 else f"{h / 24:.1f} days"
 
@@ -55,7 +55,7 @@ def card(title, sub, lp, out, stamp):
         d.text((64, y), ln, font=sf, fill=INK2); y += 34
     # curve panel
     X0, Y0, X1, Y1 = 660, 120, 1140, 500
-    d.rectangle([X0 - 20, Y0 - 24, X1 + 20, Y1 + 50], fill="#FBFCFA", outline=RULE, width=2)
+    d.rectangle([X0 - 20, Y0 - 62, X1 + 20, Y1 + 50], fill="#FBFCFA", outline=RULE, width=2)
     sm = font("PublicSans-Regular.ttf", 17)
     for p in (0, 50, 100):
         yy = Y0 + (1 - p / 100) * (Y1 - Y0)
@@ -71,7 +71,7 @@ def card(title, sub, lp, out, stamp):
             d.ellipse([x - 6, yv - 6, x + 6, yv + 6], fill=LINE)
     for t in (0, 6, 24, 168, 720):
         d.text((xi(t), Y1 + 14), LBL[t], font=sm, fill=INK3, anchor="ma")
-    d.text((X0 - 8, Y0 - 16), "Share still trading, by age", font=font("PublicSans-SemiBold.ttf", 18), fill=INK2)
+    d.text((X0 - 4, Y0 - 50), "Share still trading, by age", font=font("PublicSans-SemiBold.ttf", 18), fill=INK2)
     foot = font("PublicSans-Regular.ttf", 19)
     d.text((64, 572), f"Data by CoinGecko API and Solana mainnet. {stamp}", font=foot, fill=INK3)
     os.makedirs(os.path.dirname(out), exist_ok=True)

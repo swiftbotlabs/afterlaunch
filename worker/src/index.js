@@ -193,6 +193,25 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
+    // fresh share images pushed to KV every hour; the static copies are the fallback
+    const og = p.match(/^\/og(?:\/([a-z0-9-]{1,40}))?\.png$/);
+    if (og && env.STATS) {
+      const img = await env.STATS.get("og:" + (og[1] || "home"), "arrayBuffer");
+      if (img) return new Response(img, { headers: { "content-type": "image/png", "cache-control": "public, max-age=900" } });
+    }
+    // share links with their own preview card: /s/<launchpad> -> the launchpad page
+    const sh = p.match(/^\/s\/([a-z0-9-]{1,40})$/);
+    if (sh) {
+      const id = sh[1];
+      let name = id;
+      try { const st = JSON.parse((env.STATS && (await env.STATS.get("stats"))) || "{}"); name = st.launchpads?.find((l) => l.id === id)?.name || id; } catch (e) { /* keep id */ }
+      const safe = name.replace(/[^A-Za-z0-9 .-]/g, "");
+      const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>How long ${safe} tokens last: Afterlaunch</title>
+<meta property="og:title" content="How long ${safe} tokens last"><meta property="og:description" content="Live survival data for every new ${safe} token. Data by CoinGecko API.">
+<meta property="og:image" content="${url.origin}/og/${id}.png"><meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="refresh" content="0;url=/#/lp/${id}"></head><body><a href="/#/lp/${id}">Open Afterlaunch</a></body></html>`;
+      return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+    }
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(request);
     if (request.method !== "GET") return json({ error: "Only GET is supported." }, 405);
     const cache = caches.default;

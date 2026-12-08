@@ -13,4 +13,12 @@ code=$(put stats "$F")
 echo "kv put stats http=${code}"
 C="$(dirname "$F")/cohort.json"
 if [ -f "$C" ]; then c2=$(put cohort "$C"); echo "kv put cohort http=${c2}"; fi
+putimg() {
+  curl -s -o /dev/null -w "%{http_code}" -X PUT \
+    "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${LT_KV_ID}/values/$1" \
+    -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "content-type: application/octet-stream" --data-binary "@$2"
+}
+P="$(dirname "$F")/.."
+[ -f "$P/og.png" ] && echo "kv put og:home http=$(putimg og:home "$P/og.png")"
+for f in "$P"/og/*.png; do [ -f "$f" ] && echo "kv put og:$(basename "$f" .png) http=$(putimg "og:$(basename "$f" .png)" "$f")"; done
 [ "$code" = "200" ]

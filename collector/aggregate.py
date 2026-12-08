@@ -244,13 +244,24 @@ def main():
                               "liquid": pct(liquid, n), "grad": pct(grad, n), "sampled_at": s1})
     except sqlite3.OperationalError:
         pass
+    listing = []
+    try:
+        for age, listed, trading, taken in c.execute("""select age_h, listed, trading, taken_at from probes p
+                where dex='pump-fun' and taken_at = (select max(taken_at) from probes q where q.dex=p.dex and q.age_h=p.age_h)
+                order by age_h"""):
+            truth = next((x for x in chain if x["t"] == age), None)
+            listing.append({"t": age, "listed": listed, "listed_trading": pct(trading, listed),
+                            "capped": listed >= 2000, "taken_at": taken,
+                            "true_trading": truth["trading"] if truth else None, "true_n": truth["n"] if truth else None})
+    except sqlite3.OperationalError:
+        pass
     calls = c.execute("select coalesce(sum(calls),0) from runs").fetchone()[0]
     first = c.execute("select min(first_seen_at) from pools").fetchone()[0]
     out = {"generated_at": t_now.strftime("%Y-%m-%dT%H:%M:%SZ"), "tracking_since": first,
            "definitions": {"vol_min_usd": VOL_MIN, "liq_min_usd": LIQ_MIN, "max_first_age_h": MAX_FIRST_AGE,
                            "min_n": MIN_N, "checkpoints_h": CHECKS},
            "tokens_tracked": len(launches), "api_calls_logged": calls,
-           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain}
+           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as fh:
