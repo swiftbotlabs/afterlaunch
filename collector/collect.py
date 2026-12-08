@@ -64,7 +64,7 @@ def get(path, params=None, tries=5):
 
 def db():
     os.makedirs(os.path.dirname(DB) or ".", exist_ok=True)
-    c = sqlite3.connect(DB, timeout=60)
+    c = sqlite3.connect(DB, timeout=300)
     c.execute("pragma journal_mode=wal")
     c.executescript("""
     create table if not exists pools(
@@ -134,6 +134,7 @@ def _scan(c, dex, h1, kind, extra):
         data = d.get("data", [])
         seen += len(data)
         new += store_page(c, data, d.get("included"), kind)
+        c.commit()  # short write transactions: other writers (sampler, backfill) share this database
         if len(data) < 20:
             return calls, new, seen, False
     return calls, new, seen, True
@@ -274,6 +275,11 @@ def main():
                 one_pass(c)
                 if now_utc().hour % 6 == 0:
                     probe(c)
+                chain_cmd = os.environ.get("LT_CHAIN_CMD")  # daily on-chain sample, run in the background
+                if chain_cmd and now_utc().hour == 2:
+                    import subprocess
+                    subprocess.Popen([chain_cmd, "1", "3", "7", "14", "21", "30", "45", "60"], start_new_session=True)
+                    log("chain sample started")
             except Exception as e:
                 log("ERROR pass", repr(e)[:300])
             # sleep to next hour mark +5 min

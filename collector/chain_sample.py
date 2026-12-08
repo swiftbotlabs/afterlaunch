@@ -74,7 +74,7 @@ def slot_at(ts, ref_slot, ref_ts):
 
 def db():
     os.makedirs(os.path.dirname(DB) or ".", exist_ok=True)
-    c = sqlite3.connect(DB, timeout=60)
+    c = sqlite3.connect(DB, timeout=300)
     c.executescript("""
     create table if not exists chain_samples(
       mint text primary key, sig text, launched_at int, target_days int, sampled_at text,
@@ -83,6 +83,7 @@ def db():
     return c
 
 def sample_day(c, days, ref_slot, ref_ts):
+    c.execute("delete from chain_samples where target_days=?", (days,)); c.commit()
     day_start = ref_ts - days * 86400 - 43200  # a 24 h window centred on the target age
     mints = []
     for k in range(K):

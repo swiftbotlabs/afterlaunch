@@ -63,7 +63,7 @@ def pct(a, b):
     return None if not b else round(100.0 * a / b, 2)
 
 def main():
-    c = sqlite3.connect(DB, timeout=60)
+    c = sqlite3.connect(DB, timeout=300)
     c.row_factory = sqlite3.Row
     t_now = now()
     launches = c.execute("""select address, dex, token, name, symbol, created_at, first_age_h, first_reserve, first_traders_h24
@@ -255,13 +255,29 @@ def main():
                             "true_trading": truth["trading"] if truth else None, "true_n": truth["n"] if truth else None})
     except sqlite3.OperationalError:
         pass
+    coverage = None
+    try:
+        # Share of on-chain pump.fun launches that ever reached our registry (launches inside the tracked window only).
+        reg_from = c.execute("select min(created_at) from pools where dex='pump-fun'").fetchone()[0]
+        if reg_from:
+            t0 = int(datetime.strptime(reg_from[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc).timestamp()) + 3600
+            n, hit, trading, trading_hit = c.execute("""select count(*), sum(token is not null), sum(vol_h24 >= ?),
+                       sum(vol_h24 >= ? and token is not null)
+                    from chain_samples s left join (select distinct token from pools where dex='pump-fun') r on r.token = s.mint
+                    where s.launched_at >= ? and s.launched_at <= ?""",
+                    (VOL_MIN, VOL_MIN, t0, int(t_now.timestamp()) - 3 * 3600)).fetchone()
+            if n and n >= MIN_N:
+                coverage = {"n": n, "in_registry": hit, "share": pct(hit, n), "trading": trading or 0,
+                            "trading_in_registry": trading_hit or 0}
+    except sqlite3.OperationalError:
+        pass
     calls = c.execute("select coalesce(sum(calls),0) from runs").fetchone()[0]
     first = c.execute("select min(first_seen_at) from pools").fetchone()[0]
     out = {"generated_at": t_now.strftime("%Y-%m-%dT%H:%M:%SZ"), "tracking_since": first,
            "definitions": {"vol_min_usd": VOL_MIN, "liq_min_usd": LIQ_MIN, "max_first_age_h": MAX_FIRST_AGE,
                            "min_n": MIN_N, "checkpoints_h": CHECKS},
            "tokens_tracked": len(launches), "api_calls_logged": calls,
-           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing}
+           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing, "registry_coverage": coverage}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as fh:

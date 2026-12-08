@@ -563,6 +563,12 @@ async function renderWalletReport(addr) {
   <div class="share"><a class="btn ghost" href="#/wallet">Check another wallet</a></div>`;
 }
 
+function coverageNote() {
+  const c = STATS.registry_coverage;
+  if (!c) return "";
+  const missed = c.n - c.in_registry, missedTrading = c.trading - c.trading_in_registry;
+  return `<p><b>How many launches the registry misses.</b> We checked the registry against the chain itself. Of ${fmtInt(c.n)} pump.fun launches sampled on-chain from the hours we track, ${fmtInt(c.in_registry)} (${c.share}%) reached our registry. The ${fmtInt(missed)} it missed were almost all dead on arrival: ${missedTrading === 0 ? "none of them" : `only ${fmtInt(missedTrading)} of them`} traded $${fmtInt(STATS.definitions.vol_min_usd)} in a day. So the pump.fun rates on this site, if anything, read slightly high: the true share still trading is about ${c.share}% of the share shown.</p>`;
+}
 function renderMethod() {
   const d = STATS.definitions;
   main.innerHTML = `<h1>How Afterlaunch measures survival</h1>
@@ -577,6 +583,7 @@ function renderMethod() {
   <p><b>Half-life</b>: the age at which the still-trading share crosses 50%, interpolated on a log time scale between checkpoints.</p>
   <h3>What keeps the numbers honest</h3>
   <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Afterlaunch counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
+  ${coverageNote()}
   <p>No rate is shown for fewer than ${d.min_n} tokens. Every table lists how many tokens it is built on.</p>
   <p>Tracking started on ${fmtWhen(STATS.tracking_since)}, with a backfill of the pools still listed at that time. The 14-day and 30-day checkpoints fill in as the cohorts age.</p>
   <p>For comparison, CoinGecko's own research in June 2026 found that 68.67% of pump.fun tokens stopped trading on launch day and 4.55% were still traded after 90 days. Afterlaunch extends that kind of study to every launchpad and keeps it live.</p>
