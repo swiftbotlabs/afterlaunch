@@ -75,6 +75,7 @@ p { margin: 10px 0; max-width: 68ch; }
 .chart .half { stroke: var(--ink-3); stroke-dasharray: 3 4; }
 .chart .halftxt { fill: var(--ink-2); font: 500 11px var(--sans); }
 .chart .curve { fill: none; stroke-width: 2.4; stroke-linejoin: round; }
+.chart .curve.gap { stroke-width: 1.6; stroke-dasharray: 1 6; stroke-linecap: round; opacity: .55; }
 .chart .dim { opacity: .28; }
 .chart-wrap { background: var(--sheet); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 12px 10px; margin-top: 18px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 2px 0 8px; }
@@ -87,6 +88,7 @@ p { margin: 10px 0; max-width: 68ch; }
 .metric-switch { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; margin: 0 0 8px; }
 .metric-switch button { font: 500 13px var(--sans); background: none; border: 0; padding: 7px 10px; color: var(--ink-2); cursor: pointer; min-height: 34px; }
 .metric-switch button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.chart-controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
 
 .cg { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); text-decoration: none; }
 .cg img { border-radius: 50%; }

@@ -11,7 +11,7 @@ const METRICS = { trading: "Still trading", liquid: "$10k+ liquidity", grad: "Gr
 const EXAMPLE_TOKENS = [];
 let STATS = null;
 let COHORT = null;
-let state = { metric: "trading", shown: null };
+let state = { metric: "trading", shown: null, log: true };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtInt = (n) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
@@ -170,10 +170,12 @@ function curveChart(lps, metric, opts = {}) {
   const H = opts.h || (narrow ? 260 : 360), L = 38, R = narrow ? 14 : 132, T = 12, B = 30;
   const xs = [0, ...CHECKS];
   const xi = (t) => L + (xs.indexOf(t) / (xs.length - 1)) * (W - L - R);
-  const y = (p) => T + (1 - p / 100) * (H - T - B);
+  // Log scale by default: after the first hours every launchpad sits under 2%, where a linear axis shows a flat line.
+  const log = opts.log ?? state.log, FLOOR = 0.1;
+  const y = log ? (p) => T + (1 - (Math.log10(Math.max(p, FLOOR)) + 1) / 3) * (H - T - B) : (p) => T + (1 - p / 100) * (H - T - B);
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || "Survival curves")}">`;
-  for (const p of [0, 25, 50, 75, 100]) {
-    s += `<line class="gridl" x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}"/><text x="${L - 8}" y="${y(p) + 4}" text-anchor="end">${p}%</text>`;
+  for (const p of log ? [FLOOR, 1, 10, 100] : [0, 25, 50, 75, 100]) {
+    s += `<line class="gridl" x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}"/><text x="${L - 8}" y="${y(p) + 4}" text-anchor="end">${log && p === FLOOR ? "≤0.1%" : p + "%"}</text>`;
   }
   xs.forEach((t, i) => {
     s += `<text x="${xi(t)}" y="${H - 10}" text-anchor="middle">${(narrow ? TSHORT : TLABEL)[t]}</text>`;
@@ -188,9 +190,13 @@ function curveChart(lps, metric, opts = {}) {
     if (pts.length < 2 && metric === "trading") return;
     if (!pts.length) return;
     const col = colorFor(lpColorIndex(lp.id));
-    const d = pts.map((p, i) => `${i ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+    // Solid only between neighbouring checkpoints; a skipped checkpoint is unmeasured, so that stretch is drawn faint.
+    const adj = (a, b) => xs.indexOf(b.t) - xs.indexOf(a.t) === 1;
+    const d = pts.map((p, i) => `${i && adj(pts[i - 1], p) ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+    const gaps = pts.slice(1).map((p, i) => (adj(pts[i], p) ? "" : `M${xi(pts[i].t).toFixed(1)},${y(pts[i].v).toFixed(1)}L${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`)).join("");
     const dim = state.shown && !state.shown.has(lp.id) ? " dim" : "";
     s += `<path class="curve draw${dim}" style="stroke:${col};--len:1400" d="${d}"/>`;
+    if (gaps) s += `<path class="curve gap${dim}" style="stroke:${col}" d="${gaps}"><title>${esc(lp.name)}: not measured in between</title></path>`;
     pts.forEach((p) => { if (p.t) s += `<circle cx="${xi(p.t)}" cy="${y(p.v)}" r="3" fill="${col}" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(p.v)} at ${TLABEL[p.t]}</title></circle>`; });
     const chain = lp.id === "pump-fun" && (metric === "trading" || metric === "grad") ? (STATS.chain_pumpfun || []).filter((c) => xs.includes(c.t) && !lp.curve.some((k) => k.t === c.t && k[metric] != null)) : [];
     if (chain.length) {
@@ -201,10 +207,11 @@ function curveChart(lps, metric, opts = {}) {
       pts.push({ t: chain[chain.length - 1].t, v: chain[chain.length - 1][metric] });
     }
     const last = pts[pts.length - 1];
-    if (!dim && !narrow) labels.push({ x: xi(last.t) + 8, y: y(last.v), text: lp.name, col });
+    if (!dim && !narrow) labels.push({ x: W - R + 10, y: y(last.v), text: lp.name, col });
   });
-  labels.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < labels.length; i++) if (labels[i].y - labels[i - 1].y < 14) labels[i].y = labels[i - 1].y + 14;
+  // Labels sit in the right gutter, stacked upward from the floor so they never fall onto the axis.
+  labels.sort((a, b) => b.y - a.y);
+  for (let i = 0; i < labels.length; i++) labels[i].y = Math.min(labels[i].y, i ? labels[i - 1].y - 14 : y(0));
   labels.forEach((l) => { s += `<text class="lbl" x="${l.x}" y="${l.y + 4}" style="fill:${l.col}">${esc(l.text)}</text>`; });
   return s + "</svg>";
 }
@@ -286,7 +293,8 @@ function renderHome() {
     ${cohortBlock(COHORT)}
     <h2>Launchpads compared</h2>
     <div class="chart-wrap">
-      <div class="metric-switch" role="group" aria-label="What to plot">${switcher}</div>
+      <div class="chart-controls"><div class="metric-switch" role="group" aria-label="What to plot">${switcher}</div>
+      <div class="metric-switch scale" role="group" aria-label="Vertical scale"><button type="button" data-scale="log" aria-pressed="${state.log}">Log</button><button type="button" data-scale="lin" aria-pressed="${!state.log}">Linear</button></div></div>
       <div id="chart">${lps.length ? curveChart(lps, state.metric, { label: "Share of tokens " + METRICS[state.metric].toLowerCase() + " by age, per launchpad" }) : `<p class="empty">The first checkpoints are still being collected. Curves appear six hours after tracking starts.</p>`}</div>
       <div class="legend" role="group" aria-label="Launchpads shown">${legend}</div>
       ${src(`Updated ${fmtWhen(STATS.generated_at)}`)}
@@ -311,6 +319,7 @@ function renderHome() {
   `;
   bindFind();
   if (COHORT) bindCohort(COHORT);
+  main.querySelectorAll("[data-scale]").forEach((b) => b.addEventListener("click", () => { state.log = b.dataset.scale === "log"; main.querySelectorAll("[data-scale]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); redraw(); }));
   main.querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => { state.metric = b.dataset.metric; main.querySelectorAll("[data-metric]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); redraw(); }));
   main.querySelectorAll("[data-lp]").forEach((b) => b.addEventListener("click", () => {
     const id = b.dataset.lp;
@@ -360,7 +369,7 @@ function longRunSection() {
   const rows = ch.map((c) => `<tr><td class="age">${c.days} ${c.days === 1 ? "day" : "days"}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}</td><td>${fmtPct(c.grad)}</td><td class="hide-sm">${fmtPct(c.listed)}</td></tr>`).join("");
   const m = ch.find((c) => c.days === 30) || ch[ch.length - 1];
   return `<h2>A month later</h2>
-  <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""} Each row is a few hundred launches, so a gap of under a point between rows is a token or two, not a trend.</p>
+  <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""} Each row is a random sample of about ${fmtInt(Math.round(ch.reduce((a, c) => a + c.n, 0) / ch.length / 100) * 100)} launches, so a gap of a few tenths of a point between rows is a handful of tokens, not a trend.</p>
   <div class="scroll"><table class="life"><thead><tr><th>Launched</th><th>Sampled</th><th>Still trading</th><th>Graduated</th><th class="hide-sm">Has market data</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${src("Launches sampled from Solana mainnet")}`;
 }
