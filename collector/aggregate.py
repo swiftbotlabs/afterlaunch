@@ -62,6 +62,23 @@ def window_activity(js, win):
 def pct(a, b):
     return None if not b else round(100.0 * a / b, 2)
 
+def chained(points, pairs):
+    """points: {t: [n, alive]}; pairs: {(t0, t1): [alive at t0 and seen at t1, alive at t1]}.
+    Kaplan-Meier style: S(t1) = S(t0) x pair share, so cohorts of different launch hours cannot bend a curve upward."""
+    out, sv, prev = [], None, None
+    for t in sorted(points):
+        n, a = points[t]
+        if n < MIN_N:
+            continue
+        if sv is None:
+            sv = 100.0 * a / n
+        else:
+            pr2 = pairs.get((prev, t))
+            sv = sv * pr2[1] / pr2[0] if pr2 and pr2[0] >= MIN_N else min(sv, 100.0 * a / n)
+        out.append({"t": t, "n": n, "trading": round(sv, 2)})
+        prev = t
+    return out
+
 def main():
     c = sqlite3.connect(DB, timeout=300)
     c.row_factory = sqlite3.Row
@@ -89,6 +106,7 @@ def main():
         seen_names[k] = t0
     cl = {}  # dex -> kind -> checkpoint -> [n, trading]
     pairs = {}  # dex -> (t0, t1) -> [alive at t0, of those alive at t1]
+    gpairs = {}  # (dex, group) -> (t0, t1) -> [alive at t0, of those alive at t1]; groups: original/clone, b:<bucket>
     cohorts = {}  # (dex, launch hour) -> [(launch row, {t: (alive, graduated)})]
     per = {}  # dex -> checkpoint -> counters
     pred = {}  # dex -> bucket -> checkpoint -> [n, alive]
@@ -152,10 +170,14 @@ def main():
         for o in reversed(obs):
             o[1] = o[1] or later
             later = o[1]
+        groups = ["clone" if clone.get(L["address"]) else "original"] + (["b:" + bucket] if bucket else [])
         for (t0, a0, _, _), (t1, a1, _, _) in zip(obs, obs[1:]):
             if a0:  # alive at t0 and observed again at t1
                 pr2 = pairs.setdefault(dex, {}).setdefault((t0, t1), [0, 0])
                 pr2[0] += 1; pr2[1] += a1
+                for g in groups:
+                    pg = gpairs.setdefault((dex, g), {}).setdefault((t0, t1), [0, 0])
+                    pg[0] += 1; pg[1] += a1
         if obs:
             hour = L["created_at"][:13]
             cohorts.setdefault((dex, hour), []).append((L, {o[0]: (int(o[1]), int(o[3])) for o in obs}))
@@ -215,18 +237,16 @@ def main():
         pr = []
         for b in ("0-9", "10-49", "50-199", "200+"):
             row = {"bucket": b}
-            for t in (24, 72, 168):
-                v = pred.get(dex, {}).get(b, {}).get(t)
-                if v and v[0] >= MIN_N:
-                    row[str(t)] = {"n": v[0], "trading": pct(v[1], v[0])}
+            for c2 in chained(pred.get(dex, {}).get(b, {}), gpairs.get((dex, "b:" + b), {})):
+                if c2["t"] in (24, 72, 168):
+                    row[str(c2["t"])] = {"n": c2["n"], "trading": c2["trading"]}
             if len(row) > 1:
                 pr.append(row)
         ldex = [L for L in launches if L["dex"] == dex]
         clones = sum(1 for L in ldex if clone.get(L["address"]))
         copy = {"share": pct(clones, len(ldex)), "curves": {}}
         for kind in ("original", "clone"):
-            copy["curves"][kind] = [{"t": t, "n": v[0], "trading": pct(v[1], v[0])}
-                                    for t, v in sorted(cl.get(dex, {}).get(kind, {}).items()) if v[0] >= MIN_N]
+            copy["curves"][kind] = chained(cl.get(dex, {}).get(kind, {}), gpairs.get((dex, kind), {}))
         lps.append({"id": dex, "copycats": copy, "name": NAMES.get(dex, dex), "launched_24h": last24,
                     "launched_by_day": dict(sorted(days.items())), "curve": curve, "half_life": half,
                     "predictors": pr, "tracked": sum(1 for L in launches if L["dex"] == dex)})
