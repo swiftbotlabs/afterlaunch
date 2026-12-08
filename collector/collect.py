@@ -48,7 +48,7 @@ def get(path, params=None, tries=5):
             time.sleep(gap)
         _last[0] = time.time()
         req = urllib.request.Request(url, headers={"x-cg-pro-api-key": key, "accept": "application/json",
-                                                   "user-agent": "longtail-collector/1.0"})
+                                                   "user-agent": "afterlaunch-collector/1.0"})
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return json.loads(r.read())

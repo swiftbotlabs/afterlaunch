@@ -1,6 +1,6 @@
-# Halflife
+# Afterlaunch
 
-**How long do new Solana tokens survive?** Halflife follows every token launched on Solana's launchpads (pump.fun,
+**How long do new Solana tokens survive?** Afterlaunch follows every token launched on Solana's launchpads (pump.fun,
 LetsBonk, Raydium LaunchLab, Meteora DBC, Bags, Moonshot and more) and publishes live survival curves: how many are
 still trading, how many hold real liquidity and how many graduated at 1 hour, 6 hours, 12 hours, 1 day, 3 days,
 7 days, 14 days and 30 days after launch.
@@ -41,7 +41,7 @@ Live: `<deployed URL>`  ·  Demo video: `<video URL>`
 ## How Solana is used
 
 - **On-chain launch sampling.** Every pump.fun launch is a `Create`/`CreateV2` transaction that touches the pump.fun
-  mint authority (`TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM`). For a target day, Halflife picks random slots
+  mint authority (`TSLvdd1pWpHVjahSpsvCXUbgwsL3JAcvokwaKt1eokM`). For a target day, Afterlaunch picks random slots
   (`getBlock`, signatures only), lists the launch transactions just before each (`getSignaturesForAddress`), and reads
   each one (`getTransaction`) to get the new mint. This gives an unbiased sample of launches, including the ones
   that never traded.
@@ -92,4 +92,4 @@ worker/src/index.js        Worker: /api/stats, /api/token/:mint, /api/wallet/:ad
 public/                    the site (no framework, no build step)
 ```
 
-Not financial advice. Halflife only reads public data and never asks anyone to sign anything.
+Not financial advice. Afterlaunch only reads public data and never asks anyone to sign anything.

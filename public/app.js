@@ -1,4 +1,4 @@
-// Halflife front end. No framework, no build step.
+// Afterlaunch front end. No framework, no build step.
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main");
 const CHECKS = [1, 6, 12, 24, 72, 168, 336, 720];
@@ -10,6 +10,7 @@ const PALETTE_DARK = ["#7D9BFF", "#FF8A66", "#45C2A8", "#C59BFF", "#F0BE4A", "#6
 const METRICS = { trading: "Still trading", liquid: "$10k+ liquidity", grad: "Graduated" };
 const EXAMPLE_TOKENS = [];
 let STATS = null;
+let COHORT = null;
 let state = { metric: "trading", shown: null };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -45,7 +46,7 @@ const fmtWhen = (iso) => { const d = new Date(iso); return `${fmtDate(iso)}, ${S
 const dark = () => matchMedia("(prefers-color-scheme: dark)").matches && document.documentElement.dataset.theme !== "light";
 const colorFor = (i) => (dark() ? PALETTE_DARK : PALETTE)[i % PALETTE.length];
 
-const CG_LINK = `<a class="cg" href="https://www.coingecko.com/en/api?utm_source=halflife&utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="16" height="16">Data by CoinGecko API</a>`;
+const CG_LINK = `<a class="cg" href="https://www.coingecko.com/en/api?utm_source=afterlaunch&utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="16" height="16">Data by CoinGecko API</a>`;
 const src = (extra) => `<div class="src">${CG_LINK}<span>${extra || ""}</span></div>`;
 
 async function loadStats() {
@@ -57,6 +58,97 @@ async function loadStats() {
     } catch (e) { /* try the next source */ }
   }
   throw new Error("The survival data could not be loaded. Refresh the page in a minute.");
+}
+
+async function loadCohort() {
+  if (COHORT !== null) return COHORT;
+  for (const u of ["/api/cohort", "/data/cohort.json"]) {
+    try { const r = await fetch(u, { cache: "no-store" }); if (r.ok) { COHORT = await r.json(); return COHORT; } } catch (e) { /* next */ }
+  }
+  COHORT = false;
+  return COHORT;
+}
+
+/* ---------- one hour of launches, token by token ---------- */
+function cohortBlock(c) {
+  if (!c || !c.tokens?.length) return "";
+  const steps = [0, ...c.checkpoints_h];
+  const btns = steps.map((t, i) => `<button type="button" data-step="${i}" aria-pressed="false">${t === 0 ? "Launch" : TLABEL[t]}</button>`).join("");
+  const d = new Date(c.hour);
+  const h0 = String(d.getUTCHours()).padStart(2, "0"), h1 = String((d.getUTCHours() + 1) % 24).padStart(2, "0");
+  return `<section class="cohort" aria-labelledby="cohort-h">
+    <h2 id="cohort-h" class="sr">One hour of launches</h2>
+    <p class="cohort-cap">Each dot is one token launched on ${esc(lpById(c.launchpad)?.name || c.launchpad)} between ${h0}:00 and ${h1}:00 UTC on ${fmtDate(c.hour)}. Pick an age to see which are still trading.</p>
+    <div class="metric-switch steps" role="group" aria-label="Token age">${btns}</div>
+    <canvas id="dots" role="img" aria-label="Dots for ${c.tokens.length} tokens"></canvas>
+    <p class="cohort-count" id="dots-count" aria-live="polite"></p>
+    <p class="small muted cohort-key"><span class="k alive"></span>Still trading <span class="k grad"></span>Graduated <span class="k dead"></span>Stopped trading. Tap a dot to check that token.</p>
+    ${src("")}
+  </section>`;
+}
+
+function bindCohort(c) {
+  const cv = document.getElementById("dots");
+  if (!cv) return;
+  const steps = [0, ...c.checkpoints_h];
+  const N = c.tokens.length;
+  let step = steps.length - 1, geo = null;
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  function layout() {
+    const W = cv.parentElement.clientWidth;
+    let size = W < 500 ? 7 : 9, gap = W < 500 ? 2 : 3;
+    let cols = Math.floor((W + gap) / (size + gap));
+    while (Math.ceil(N / cols) * (size + gap) > 420 && size > 3) { size--; cols = Math.floor((W + gap) / (size + gap)); }
+    const rows = Math.ceil(N / cols);
+    const dpr = window.devicePixelRatio || 1;
+    cv.style.width = W + "px"; cv.style.height = rows * (size + gap) + "px";
+    cv.width = W * dpr; cv.height = rows * (size + gap) * dpr;
+    geo = { size, gap, cols, dpr };
+  }
+  function state(i, s) {
+    if (s === 0) return "alive";
+    const tk = c.tokens[i], v = tk[3][s - 1];
+    if (v == null) return "unknown";
+    if (!v) return "dead";
+    return tk[4] && s === steps.length - 1 ? "grad" : "alive";
+  }
+  function draw() {
+    if (!geo) layout();
+    const ctx = cv.getContext("2d"), { size, gap, cols, dpr } = geo;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    const col = { alive: css("--line"), grad: css("--grad"), dead: css("--dead"), unknown: css("--grid") };
+    let alive = 0, grad = 0, known = 0;
+    for (let i = 0; i < N; i++) {
+      const st = state(i, step);
+      if (st !== "unknown") known++;
+      if (st === "alive" || st === "grad") alive++;
+      if (st === "grad") grad++;
+      ctx.fillStyle = col[st];
+      ctx.globalAlpha = st === "dead" ? 0.55 : 1;
+      const x = (i % cols) * (size + gap), y = Math.floor(i / cols) * (size + gap);
+      ctx.beginPath(); ctx.arc(x + size / 2, y + size / 2, size / 2, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const t = steps[step];
+    document.getElementById("dots-count").innerHTML = t === 0
+      ? `<b>${fmtInt(N)}</b> tokens launched in one hour.`
+      : `At ${TWORD[t] || TLABEL[t]}: <b>${fmtInt(alive)}</b> of ${fmtInt(known)} still trading (${fmtPct((100 * alive) / Math.max(1, known))})${grad ? `, ${fmtInt(grad)} graduated` : ""}.`;
+    main.querySelectorAll("[data-step]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.step === step)));
+  }
+  main.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => { step = +b.dataset.step; draw(); }));
+  cv.addEventListener("click", (e) => {
+    const r = cv.getBoundingClientRect(), { size, gap, cols } = geo;
+    const i = Math.floor((e.clientY - r.top) / (size + gap)) * cols + Math.floor((e.clientX - r.left) / (size + gap));
+    if (i >= 0 && i < N) location.hash = "#/token/" + c.tokens[i][0];
+  });
+  addEventListener("resize", () => { if (document.getElementById("dots") === cv) { geo = null; draw(); } });
+  layout();
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { draw(); return; }
+  step = 0; draw();
+  let k = 0;
+  const tick = () => { if (document.getElementById("dots") !== cv || k >= steps.length - 1) return; k++; step = k; draw(); setTimeout(tick, 900); };
+  setTimeout(tick, 900);
 }
 
 const lpById = (id) => STATS?.launchpads.find((l) => l.id === id);
@@ -188,6 +280,8 @@ function renderHome() {
   <section class="hero">
     <h1>Most new Solana tokens are gone within hours. Here is how long they last.</h1>
     ${headline()}
+    ${cohortBlock(COHORT)}
+    <h2>Launchpads compared</h2>
     <div class="chart-wrap">
       <div class="metric-switch" role="group" aria-label="What to plot">${switcher}</div>
       <div id="chart">${lps.length ? curveChart(lps, state.metric, { label: "Share of tokens " + METRICS[state.metric].toLowerCase() + " by age, per launchpad" }) : `<p class="empty">The first checkpoints are still being collected. Curves appear six hours after tracking starts.</p>`}</div>
@@ -212,7 +306,8 @@ function renderHome() {
   ${survivors()}
   `;
   bindFind();
-  main.querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => { state.metric = b.dataset.metric; renderHome(); }));
+  if (COHORT) bindCohort(COHORT);
+  main.querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => { state.metric = b.dataset.metric; main.querySelectorAll("[data-metric]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); redraw(); }));
   main.querySelectorAll("[data-lp]").forEach((b) => b.addEventListener("click", () => {
     const id = b.dataset.lp;
     state.shown.has(id) ? state.shown.delete(id) : state.shown.add(id);
@@ -245,7 +340,7 @@ function longRunSection() {
   const rows = ch.map((c) => `<tr><td class="age">${c.days} ${c.days === 1 ? "day" : "days"}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}</td><td>${fmtPct(c.grad)}</td><td class="hide-sm">${fmtPct(c.listed)}</td></tr>`).join("");
   const m = ch.find((c) => c.days === 30) || ch[ch.length - 1];
   return `<h2>A month later</h2>
-  <p class="small">To see further back than our own registry, Halflife samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""}</p>
+  <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""}</p>
   <div class="scroll"><table class="life"><thead><tr><th>Launched</th><th>Sampled</th><th>Still trading</th><th>Graduated</th><th class="hide-sm">Has market data</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${src("Launches sampled from Solana mainnet")}`;
 }
@@ -329,7 +424,7 @@ function renderCheck() {
   main.innerHTML = `<h1>Check a token</h1>
   <p class="lede">Before you buy a new token, see how tokens like it have fared. Paste its address.</p>
   ${findForm("token")}
-  <p class="small">Read-only. Halflife never asks you to connect or sign.</p>`;
+  <p class="small">Read-only. Afterlaunch never asks you to connect or sign.</p>`;
   bindFind();
 }
 
@@ -451,10 +546,10 @@ async function renderWalletReport(addr) {
 
 function renderMethod() {
   const d = STATS.definitions;
-  main.innerHTML = `<h1>How Halflife measures survival</h1>
+  main.innerHTML = `<h1>How Afterlaunch measures survival</h1>
   <div class="note">
-  <p>Every hour, Halflife asks the CoinGecko API's on-chain megafilter for every pool opened on each Solana launchpad in the hour before: pump.fun, LetsBonk, Raydium LaunchLab, Meteora DBC, Bags, Moonshot and the rest. Each pool's base token joins our registry with its launch time and its first-hour numbers. It also records new pools on the venues tokens graduate to (PumpSwap, Raydium, Meteora DAMM v2, Orca), so a token that leaves its bonding curve is still followed.</p>
-  <p>At ${d.checkpoints_h.slice(1).map((t) => TLABEL[t]).join(", ")} after launch, Halflife re-reads every pool of every token, 50 pools per call, through the multi-pool endpoint. Dead pools stay in that endpoint, so the dead are counted too.</p>
+  <p>Every hour, Afterlaunch asks the CoinGecko API's on-chain megafilter for every pool opened on each Solana launchpad in the hour before: pump.fun, LetsBonk, Raydium LaunchLab, Meteora DBC, Bags, Moonshot and the rest. Each pool's base token joins our registry with its launch time and its first-hour numbers. It also records new pools on the venues tokens graduate to (PumpSwap, Raydium, Meteora DAMM v2, Orca), so a token that leaves its bonding curve is still followed.</p>
+  <p>At ${d.checkpoints_h.slice(1).map((t) => TLABEL[t]).join(", ")} after launch, Afterlaunch re-reads every pool of every token, 50 pools per call, through the multi-pool endpoint. Dead pools stay in that endpoint, so the dead are counted too.</p>
   <h3>Definitions</h3>
   <p><b>Still trading</b>: at least $${d.vol_min_usd} of volume across all of the token's pools in the hour before the checkpoint (1 hour and 6 hours), the 6 hours before it (12 hours) or the 24 hours before it (a day and later). A reading taken well after its checkpoint is not used.</p>
   <p><b>Real liquidity</b>: at least $${fmtInt(d.liq_min_usd)} in one pool.</p>
@@ -462,12 +557,12 @@ function renderMethod() {
   <p><b>Copy</b>: a launch whose name, ignoring case and spacing, was used by another launch in the 24 hours before it.</p>
   <p><b>Half-life</b>: the age at which the still-trading share crosses 50%, interpolated on a log time scale between checkpoints.</p>
   <h3>What keeps the numbers honest</h3>
-  <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Halflife counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
+  <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Afterlaunch counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
   <p>No rate is shown for fewer than ${d.min_n} tokens. Every table lists how many tokens it is built on.</p>
   <p>Tracking started on ${fmtWhen(STATS.tracking_since)}, with a backfill of the pools still listed at that time. The 14-day and 30-day checkpoints fill in as the cohorts age.</p>
-  <p>For comparison, CoinGecko's own research in June 2026 found that 68.67% of pump.fun tokens stopped trading on launch day and 4.55% were still traded after 90 days. Halflife extends that kind of study to every launchpad and keeps it live.</p>
+  <p>For comparison, CoinGecko's own research in June 2026 found that 68.67% of pump.fun tokens stopped trading on launch day and 4.55% were still traded after 90 days. Afterlaunch extends that kind of study to every launchpad and keeps it live.</p>
   <h3>A month back, straight from Solana</h3>
-  <p>Our registry only reaches back to the day tracking started. For older pump.fun cohorts, Halflife samples launches on-chain: every pump.fun launch is a Create transaction that involves the pump.fun mint authority account. For each target age it picks random moments in that day, lists the launch transactions just before each moment (<span class="mono">getSignaturesForAddress</span>), reads each one (<span class="mono">getTransaction</span>) to get the new mint, then asks the CoinGecko API what that token is doing today. Launches with no market data count as not trading.</p>
+  <p>Our registry only reaches back to the day tracking started. For older pump.fun cohorts, Afterlaunch samples launches on-chain: every pump.fun launch is a Create transaction that involves the pump.fun mint authority account. For each target age it picks random moments in that day, lists the launch transactions just before each moment (<span class="mono">getSignaturesForAddress</span>), reads each one (<span class="mono">getTransaction</span>) to get the new mint, then asks the CoinGecko API what that token is doing today. Launches with no market data count as not trading.</p>
   <h3>Where each number comes from</h3>
   <p>Registry and checkpoints: CoinGecko API <span class="mono">/onchain/pools/megafilter</span> and <span class="mono">/onchain/networks/solana/pools/multi</span>. Token check: <span class="mono">/onchain/networks/solana/tokens/{address}/info</span> and <span class="mono">/pools</span>, plus <span class="mono">getAccountInfo</span> on the mint from Solana mainnet. Wallet: <span class="mono">getTokenAccountsByOwner</span> on Solana mainnet, then <span class="mono">/onchain/networks/solana/tokens/multi</span>.</p>
   <p>${fmtInt(STATS.tokens_tracked)} tokens tracked so far.</p>
@@ -489,7 +584,7 @@ async function route() {
   else if (page === "wallet" && arg) await renderWalletReport(arg);
   else if (page === "wallet") renderWallet();
   else if (page === "method") renderMethod();
-  else renderHome();
+  else { await loadCohort(); renderHome(); }
   if (page) { main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
 }
 addEventListener("hashchange", route);

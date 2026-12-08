@@ -6,7 +6,8 @@ Definitions (also shown on the Method page):
 - At each checkpoint we read every pool of the token we know of (the launch pool + any later pool of the same token
   on a graduation venue).
 - Trading: at least $50 of volume across its pools in the hour before the checkpoint (1h, 6h), the 6 hours before
-  it (12h) or the 24 hours before it (1 day and later). A reading taken more than 25% (+1 h) after the checkpoint is not used.
+  it (12h, 1 day) or the 24 hours before it (3 days and later), or at any later checkpoint (a token that trades later
+  was not dead yet). A reading taken more than 25% (+1 h) after the checkpoint is not used.
 - Real liquidity: at least $10,000 of liquidity in one pool.
 - Graduated: the token has a pool on a graduation venue opened at least a minute after its launch and by the checkpoint.
 - Only tokens we first saw before they were 90 hours old count, because the source listing drops inactive pools
@@ -87,6 +88,8 @@ def main():
         clone[L["address"]] = bool(k) and prev is not None and (t0 - prev).total_seconds() <= 86400
         seen_names[k] = t0
     cl = {}  # dex -> kind -> checkpoint -> [n, trading]
+    pairs = {}  # dex -> (t0, t1) -> [alive at t0, of those alive at t1]
+    cohorts = {}  # (dex, launch hour) -> [(launch row, {t: (alive, graduated)})]
     per = {}  # dex -> checkpoint -> counters
     pred = {}  # dex -> bucket -> checkpoint -> [n, alive]
     survivors = []
@@ -112,6 +115,7 @@ def main():
             if v is not None:
                 bucket = "0-9" if v < 10 else "10-49" if v < 50 else "50-199" if v < 200 else "200+"
         latest = None
+        obs = []
         for t in CHECKS:
             if t == 1:
                 if not (L["first_age_h"] <= 2.5 and L["address"] in first2):
@@ -126,7 +130,7 @@ def main():
                     continue
                 if k["age_h"] is not None and k["age_h"] > t * 1.25 + 1:
                     continue  # read too late to stand for this checkpoint
-                win = "h1" if t < 12 else "h6" if t < 24 else "h24"
+                win = "h1" if t < 12 else "h6" if t < 72 else "h24"  # windows never reach back to the launch hour
                 vol, _ = window_activity(k["json"], win)
                 if k["json"] is None and win == "h24":
                     vol = k["vol_h24"] or 0
@@ -141,6 +145,21 @@ def main():
                 liquid = res >= LIQ_MIN
                 grad = any(created + timedelta(seconds=GRAD_GAP_S) <= parse(x["created_at"]) <= created + timedelta(hours=t) for x in tok_dests)
                 latest = (t, trading, liquid, res)
+            obs.append([t, trading, liquid, grad])
+        # A token that trades at a later checkpoint was not dead at an earlier one: "still trading at age t"
+        # means it traded in the window at t or at any later checkpoint we observed (death is absorbing).
+        later = False
+        for o in reversed(obs):
+            o[1] = o[1] or later
+            later = o[1]
+        for (t0, a0, _, _), (t1, a1, _, _) in zip(obs, obs[1:]):
+            if a0:  # alive at t0 and observed again at t1
+                pr2 = pairs.setdefault(dex, {}).setdefault((t0, t1), [0, 0])
+                pr2[0] += 1; pr2[1] += a1
+        if obs:
+            hour = L["created_at"][:13]
+            cohorts.setdefault((dex, hour), []).append((L, {o[0]: (int(o[1]), int(o[3])) for o in obs}))
+        for t, trading, liquid, grad in obs:
             s = per.setdefault(dex, {}).setdefault(t, {"n": 0, "trading": 0, "liquid": 0, "grad": 0})
             s["n"] += 1; s["trading"] += trading; s["liquid"] += liquid; s["grad"] += grad
             if bucket:
@@ -162,6 +181,21 @@ def main():
                 continue
             curve.append({"t": t, "n": s["n"], "trading": pct(s["trading"], s["n"]),
                           "liquid": pct(s["liquid"], s["n"]), "grad": pct(s["grad"], s["n"])})
+        # Chain the curve Kaplan-Meier style: S(t1) = S(t0) x share of tokens alive at t0 that are alive at t1,
+        # using only tokens observed at both. Cohorts launched at different hours then cannot bend the curve upward.
+        if curve:
+            sv = curve[0]["trading"]
+            for i in range(1, len(curve)):
+                t0, t1 = curve[i - 1]["t"], curve[i]["t"]
+                pr2 = pairs.get(dex, {}).get((t0, t1))
+                if pr2 and pr2[0] >= MIN_N:
+                    sv = sv * pr2[1] / pr2[0]
+                    curve[i]["trading_cross"] = curve[i]["trading"]
+                    curve[i]["trading"] = round(sv, 2)
+                    curve[i]["pair_n"] = pr2[0]
+                else:
+                    sv = min(sv, curve[i]["trading"])
+                    curve[i]["trading"] = round(sv, 2)
         # half-life: first checkpoint where trading share falls under 50%, log-time interpolation
         half = None
         prev = None
@@ -222,6 +256,28 @@ def main():
     with open(tmp, "w") as fh:
         json.dump(out, fh, separators=(",", ":"))
     os.replace(tmp, OUT)
+    # One launch hour shown token by token: the pump.fun hour with the most checkpoints observed for most of its tokens.
+    best = None
+    for (dex, hour), toks in cohorts.items():
+        if dex != "pump-fun" or len(toks) < 300:
+            continue
+        cps = [t for t in CHECKS if sum(1 for _, o in toks if t in o) >= 0.8 * len(toks)]
+        key = (len(cps), len(toks))
+        if best is None or key > best[0]:
+            best = (key, hour, cps, toks)
+    if best:
+        _, hour, cps, toks = best
+        rows = []
+        for L, o in sorted(toks, key=lambda x: x[0]["created_at"]):
+            rows.append([L["token"], (L["symbol"] or L["name"] or "")[:24], L["created_at"][11:16],
+                         [o.get(t, (None, None))[0] for t in cps], max((o.get(t, (0, 0))[1] or 0) for t in cps)])
+        coh = {"generated_at": out["generated_at"], "launchpad": "pump-fun", "hour": hour + ":00Z", "checkpoints_h": cps,
+               "fields": ["mint", "symbol", "launched_utc", "alive_at_checkpoints", "graduated"], "tokens": rows}
+        cpath = os.path.join(os.path.dirname(OUT), "cohort.json")
+        with open(cpath + ".tmp", "w") as fh:
+            json.dump(coh, fh, separators=(",", ":"))
+        os.replace(cpath + ".tmp", cpath)
+        print(f"cohort {hour}: {len(rows)} tokens, checkpoints {cps}")
     print(f"wrote {OUT}: {len(launches)} launches, {len(lps)} launchpads, {len(survivors)} survivors")
 
 if __name__ == "__main__":

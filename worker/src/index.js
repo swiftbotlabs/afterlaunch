@@ -1,4 +1,4 @@
-// Halflife Worker: serves the static site and a small read-only API.
+// Afterlaunch Worker: serves the static site and a small read-only API.
 // Secrets (wrangler secret put): COINGECKO_API_KEY, SOLANA_RPC_URL (optional; public RPC otherwise).
 // KV binding STATS (optional): key "stats" holds the latest stats.json pushed by the collector.
 
@@ -181,12 +181,12 @@ async function walletReport(env, owner) {
   };
 }
 
-async function getStats(env, request) {
+async function getStats(env, request, key = "stats") {
   if (env.STATS) {
-    const s = await env.STATS.get("stats");
+    const s = await env.STATS.get(key);
     if (s) return new Response(s, { headers: { "content-type": "application/json", "cache-control": "public, max-age=120" } });
   }
-  return env.ASSETS.fetch(new Request(new URL("/data/stats.json", request.url)));
+  return env.ASSETS.fetch(new Request(new URL(`/data/${key}.json`, request.url)));
 }
 
 export default {
@@ -202,6 +202,8 @@ export default {
     try {
       if (p === "/api/stats") {
         return getStats(env, request);
+      } else if (p === "/api/cohort") {
+        return getStats(env, request, "cohort");
       } else if (p.startsWith("/api/token/")) {
         const mint = decodeURIComponent(p.slice(11));
         if (!B58.test(mint)) return json({ error: "That is not a Solana token address." }, 400);
