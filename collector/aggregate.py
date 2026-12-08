@@ -62,6 +62,8 @@ def window_activity(js, win):
 def pct(a, b):
     return None if not b else round(100.0 * a / b, 2)
 
+DUMP = [] if os.environ.get("LT_DUMP") else None
+
 def chained(points, pairs):
     """points: {t: [n, alive]}; pairs: {(t0, t1): [alive at t0 and seen at t1, alive at t1]}.
     Kaplan-Meier style: S(t1) = S(t0) x pair share, so cohorts of different launch hours cannot bend a curve upward."""
@@ -178,6 +180,10 @@ def main():
                 for g in groups:
                     pg = gpairs.setdefault((dex, g), {}).setdefault((t0, t1), [0, 0])
                     pg[0] += 1; pg[1] += a1
+        if DUMP is not None and obs:
+            DUMP.append({"dex": dex, "token": L["token"], "first_age_h": L["first_age_h"], "first_reserve": L["first_reserve"],
+                         "first_traders": L["first_traders_h24"], "clone": bool(clone.get(L["address"])),
+                         "bucket": bucket, "obs": obs})
         if obs:
             hour = L["created_at"][:13]
             cohorts.setdefault((dex, hour), []).append((L, {o[0]: (int(o[1]), int(o[3])) for o in obs}))
@@ -304,6 +310,9 @@ def main():
     with open(tmp, "w") as fh:
         json.dump(out, fh, separators=(",", ":"))
     os.replace(tmp, OUT)
+    if DUMP is not None:
+        with open(os.environ["LT_DUMP"], "w") as fh:
+            json.dump(DUMP, fh)
     # One launch hour shown token by token: the pump.fun hour with the most checkpoints observed for most of its tokens.
     best = None
     for (dex, hour), toks in cohorts.items():

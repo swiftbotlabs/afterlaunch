@@ -2,9 +2,9 @@
 const $ = (s, el = document) => el.querySelector(s);
 const main = $("#main");
 const CHECKS = [1, 6, 12, 24, 72, 168, 336, 720];
-const TLABEL = { 0: "launch", 1: "1h", 6: "6h", 12: "12h", 24: "1 day", 72: "3 days", 168: "7 days", 336: "14 days", 720: "30 days" };
-const TSHORT = { 0: "0", 1: "1h", 6: "6h", 12: "12h", 24: "1d", 72: "3d", 168: "7d", 336: "14d", 720: "30d" };
-const TWORD = { 1: "an hour", 6: "6 hours", 12: "12 hours", 24: "a day", 72: "3 days", 168: "a week", 336: "two weeks", 720: "a month" };
+const TLABEL = { 0: "launch", 1: "1h", 6: "6h", 12: "12h", 24: "1 day", 72: "3 days", 168: "7 days", 336: "14 days", 504: "21 days", 720: "30 days", 1080: "45 days", 1440: "60 days" };
+const TSHORT = { 0: "0", 1: "1h", 6: "6h", 12: "12h", 24: "1d", 72: "3d", 168: "7d", 336: "14d", 504: "21d", 720: "30d", 1080: "45d", 1440: "60d" };
+const TWORD = { 1: "an hour", 6: "6 hours", 12: "12 hours", 24: "a day", 72: "3 days", 168: "a week", 336: "two weeks", 504: "three weeks", 720: "a month", 1080: "45 days", 1440: "two months" };
 const PALETTE = ["#2F55D4", "#D2542F", "#0F7B6C", "#8A4FC4", "#C98A00", "#2B8BB8", "#B0417B", "#5D7A1F"];
 const PALETTE_DARK = ["#7D9BFF", "#FF8A66", "#45C2A8", "#C59BFF", "#F0BE4A", "#6CC4EE", "#F07DB6", "#A9CF5E"];
 const METRICS = { trading: "Still trading", liquid: "$10k+ liquidity", grad: "Graduated" };
@@ -255,6 +255,9 @@ function headline() {
   let s = `<p class="lede">In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
   if (d1) s += ` One day after launch, <b>${fmtPct(d1.pct)}</b> were still trading${d1l ? ` and <b>${fmtPct(d1l.pct)}</b> held $10,000 of liquidity` : ""}.`;
   else if (h6) s += ` Six hours after launch, <b>${fmtPct(h6.pct)}</b> were still trading.`;
+  const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
+  if (lv && lv.true_trading > 0 && lv.listed_trading / lv.true_trading >= 3)
+    s += ` A month on, ${fmtPct(lv.true_trading)} of pump.fun launches still trade, about ${Math.round(lv.listed_trading / lv.true_trading)} times fewer than market listings suggest.`;
   return s + "</p>";
 }
 
@@ -450,9 +453,16 @@ function renderCheck() {
 function baseRate(lpId, ageH) {
   const lp = lpById(lpId);
   if (!lp || !lp.curve.length) return null;
-  const now = lp.curve.filter((c) => c.t <= Math.max(1, ageH)).pop();
-  const next = lp.curve.find((c) => c.t > ageH && c.t >= 24) || lp.curve.find((c) => c.t > ageH);
-  return { lp, now, next };
+  // Our own checkpoints first; for pump.fun, ages past them come from the on-chain sample.
+  const pts = [...lp.curve];
+  if (lp.id === "pump-fun") (STATS.chain_pumpfun || []).forEach((c) => { if (!pts.some((k) => k.t === c.t)) pts.push({ t: c.t, n: c.n, trading: c.trading, grad: c.grad, chain: true }); });
+  pts.sort((a, b) => a.t - b.t);
+  const now = pts.filter((c) => c.t <= ageH).pop();
+  const next = pts.find((c) => c.t > ageH && c.t >= 24) || pts.find((c) => c.t > ageH);
+  // Conditional odds are only honest when every step from now to next was measured on the same tokens (pair_n).
+  const steps = now && next ? pts.filter((c) => c.t > now.t && c.t <= next.t) : [];
+  const paired = steps.length > 0 && steps.every((c) => c.pair_n);
+  return { lp, now, next, paired };
 }
 
 async function renderToken(mint) {
@@ -489,8 +499,13 @@ async function renderToken(mint) {
   verdict += trading ? `It is still trading: ${fmtUsd(act.vol_h24)} of volume in the last 24 hours` : `It has stopped trading: ${fmtUsd(act.vol_h24)} of volume in the last 24 hours`;
   verdict += `, and its deepest pool holds ${fmtUsd(act.max_reserve_usd)}.`;
   let odds = "";
-  if (br?.next) {
-    odds = `Of the ${esc(lpName)} tokens we followed, ${fmtPct(br.next.trading)} were still trading at ${TWORD[br.next.t]} (${fmtInt(br.next.n)} tokens).`;
+  if (br?.next && br.paired && trading && br.now.trading > 0) {
+    // Conditional odds: of tokens still trading at this age, how many were still trading at the next checkpoint.
+    const cond = Math.min(100, (100 * br.next.trading) / br.now.trading);
+    odds = `Of ${esc(lpName)} tokens still trading at ${TWORD[br.now.t]}, about ${fmtPct(cond)} were still trading at ${TWORD[br.next.t]}. Counted from launch, only ${fmtPct(br.next.trading)} of all ${esc(lpName)} tokens get that far.`;
+    if (t.graduated) odds += ` This one has already graduated to ${esc([...new Set(t.graduated_to)].join(", "))}, which only ${fmtPct([...br.lp.curve].reverse().find((c) => c.grad != null)?.grad)} of its peers did.`;
+  } else if (br?.next) {
+    odds = `Of the ${esc(lpName)} tokens we followed, ${fmtPct(br.next.trading)} were still trading at ${TWORD[br.next.t]} (${fmtInt(br.next.n)} tokens${br.next.chain ? ", sampled from Solana" : ""}).`;
     if (br.now && br.now.t !== br.next.t) odds += ` At ${TWORD[br.now.t]} it was ${fmtPct(br.now.trading)}.`;
     if (t.graduated) odds += ` This one has already graduated to ${esc([...new Set(t.graduated_to)].join(", "))}, which only ${fmtPct([...br.lp.curve].reverse().find((c) => c.grad != null)?.grad)} of its peers did.`;
   } else if (t.launchpad) {
