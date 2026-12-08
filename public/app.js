@@ -34,6 +34,7 @@ const fmtAge = (h) => {
   if (h < 24 * 730) return Math.round(h / 24 / 30.4) + " months";
   return (h / 24 / 365).toFixed(1) + " years";
 };
+const timesWord = (r) => (r >= 10 ? "more than ten times" : r >= 1.5 ? `${r.toFixed(1)} times` : "slightly");
 const fmtHalf = (hl) => {
   if (!hl) return "–";
   if (hl.lt) return "under " + (TLABEL[hl.lt] || hl.lt + "h");
@@ -264,7 +265,7 @@ function headline() {
   else if (h6) s += ` Six hours after launch, <b>${fmtPct(h6.pct)}</b> were still trading.`;
   const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
   if (lv && lv.true_trading > 0 && lv.listed_trading / lv.true_trading >= 3)
-    s += ` A month on, ${fmtPct(lv.true_trading)} of pump.fun launches still trade, about ${Math.round(lv.listed_trading / lv.true_trading)} times fewer than market listings suggest.`;
+    s += ` A month on, ${fmtPct(lv.true_trading)} of pump.fun launches still trade, ${timesWord(lv.listed_trading / lv.true_trading)} fewer than market listings suggest.`;
   return s + "</p>";
 }
 
@@ -357,7 +358,7 @@ function biasSection() {
     <td style="text-align:left;width:38%"><span class="hbar list" style="width:${(100 * x.listed_trading) / max}%"></span>${fmtPct(x.listed_trading)}<span class="n">of ${fmtInt(x.listed)} pools still listed</span></td>
     <td style="text-align:left;width:38%"><span class="hbar true" style="width:${Math.max(1, (100 * x.true_trading) / max)}%"></span>${fmtPct(x.true_trading)}<span class="n">of ${fmtInt(x.true_n)} launches</span></td></tr>`).join("");
   return `<h2>Why other survival numbers look better</h2>
-  <p class="lede" style="font-size:19px">Count only the pools a listing still shows, and ${fmtPct(m.listed_trading)} of ${TWORD[m.t] || Math.round(m.t / 24) + " days"}-old pump.fun tokens seem to trade. Count every launch, and it is ${fmtPct(m.true_trading)}${ratio && ratio >= 1.5 ? `, ${ratio.toFixed(ratio < 10 ? 1 : 0)} times lower` : ""}.</p>
+  <p class="lede" style="font-size:19px">Count only the pools a listing still shows, and ${fmtPct(m.listed_trading)} of ${TWORD[m.t] || Math.round(m.t / 24) + " days"}-old pump.fun tokens seem to trade. Count every launch, and it is ${fmtPct(m.true_trading)}${ratio && ratio >= 1.5 ? `, ${timesWord(ratio)} lower` : ""}.</p>
   <p class="small">Market listings stop showing a pool a few days after it goes quiet, so a study built on them only sees the survivors. Afterlaunch takes its denominator from Solana itself: the launch transactions.</p>
   <div class="scroll"><table class="life"><thead><tr><th>Age</th><th style="text-align:left">Counting listed pools</th><th style="text-align:left">Counting every launch</th></tr></thead><tbody>${bars}</tbody></table></div>
   ${src("Listed pools: CoinGecko API megafilter. Launches: Solana mainnet")}`;
@@ -656,7 +657,7 @@ function reportFindings() {
   const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
   if (lv && lv.true_trading > 0) {
     const r = lv.listed_trading / lv.true_trading;
-    F.push({ id: "listings", title: `Market listings make month-old tokens look ${r >= 1.5 ? Math.round(r) + " times" : "much"} healthier than they are.`,
+    F.push({ id: "listings", title: `Market listings make month-old tokens look ${timesWord(r)} healthier than they are.`,
       body: `Listings stop showing a pool a few days after it goes quiet. Count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}.`,
       viz: hbars([{ label: "Counting listed pools", v: lv.listed_trading, note: `of ${fmtInt(lv.listed)} pools`, col: "var(--dead)" },
         { label: "Counting every launch", v: lv.true_trading, note: `of ${fmtInt(lv.true_n)} launches`, col: "var(--line)" }]),
