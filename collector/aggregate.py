@@ -239,7 +239,8 @@ def main():
                                    sum(dexes != '' and dexes != 'pump-fun'), min(sampled_at), max(sampled_at)
                             from chain_samples group by target_days order by target_days""", (VOL_MIN, VOL_MIN, LIQ_MIN)).fetchall()
         for d, n, listed, trading, liquid, grad, s0, s1 in rows:
-            if n >= MIN_N:
+            # At 1 day the 24h volume window still covers launch hour, so it is not a survival reading (used for coverage only).
+            if n >= MIN_N and d >= 3:
                 chain.append({"days": d, "t": d * 24, "n": n, "listed": pct(listed, n), "trading": pct(trading, n),
                               "liquid": pct(liquid, n), "grad": pct(grad, n), "sampled_at": s1})
     except sqlite3.OperationalError:

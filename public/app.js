@@ -357,7 +357,7 @@ function longRunSection() {
   const rows = ch.map((c) => `<tr><td class="age">${c.days} ${c.days === 1 ? "day" : "days"}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}</td><td>${fmtPct(c.grad)}</td><td class="hide-sm">${fmtPct(c.listed)}</td></tr>`).join("");
   const m = ch.find((c) => c.days === 30) || ch[ch.length - 1];
   return `<h2>A month later</h2>
-  <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""}</p>
+  <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""} Each row is a few hundred launches, so a gap of under a point between rows is a token or two, not a trend.</p>
   <div class="scroll"><table class="life"><thead><tr><th>Launched</th><th>Sampled</th><th>Still trading</th><th>Graduated</th><th class="hide-sm">Has market data</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${src("Launches sampled from Solana mainnet")}`;
 }
