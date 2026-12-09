@@ -69,6 +69,7 @@ function poolSummary(p) {
     vol_h1: num(a.volume_usd?.h1),
     vol_h24: num(a.volume_usd?.h24),
     tx_h24: (tx.h24?.buys || 0) + (tx.h24?.sells || 0),
+    traders_h1: tx.h1 ? (tx.h1.unique_traders ?? (tx.h1.buyers || 0) + (tx.h1.sellers || 0)) : null,
     change_h24: num(a.price_change_percentage?.h24),
     base: p.relationships?.base_token?.data?.id?.split("_")[1],
   };
@@ -115,6 +116,7 @@ async function tokenReport(env, mint) {
     launched_at: born,
     age_h: born ? (Date.now() - Date.parse(born)) / 3.6e6 : null,
     graduated: grads.length > 0,
+    first_hour_traders: ps.some((p) => p.traders_h1 != null) ? ps.reduce((m, p) => m + (p.traders_h1 || 0), 0) : null,
     graduated_to: grads.map((p) => p.dex),
     pools: sorted.slice(0, 8),
     activity: { vol_h1: vol1, vol_h24: vol24, max_reserve_usd: maxRes },

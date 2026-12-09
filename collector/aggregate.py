@@ -115,6 +115,7 @@ def main():
     cohorts = {}  # (dex, launch hour) -> [(launch row, {t: (alive, graduated)})]
     per = {}  # dex -> checkpoint -> counters
     pred = {}  # dex -> bucket -> checkpoint -> [n, alive]
+    early = {}  # dex -> first-hour traders bucket -> [n, alive at a day] (tokens first seen within 2.5 h)
     survivors = []
     launched = {}  # dex -> day -> count
     for L in launches:
@@ -183,6 +184,11 @@ def main():
                 for g in groups:
                     pg = gpairs.setdefault((dex, g), {}).setdefault((t0, t1), [0, 0])
                     pg[0] += 1; pg[1] += a1
+        if bucket and L["first_age_h"] <= 2.5:
+            o24 = next((o for o in obs if o[0] == 24), None)
+            if o24:
+                b3 = "under 10" if bucket == "0-9" else "10-49" if bucket == "10-49" else "50+"
+                e = early.setdefault(dex, {}).setdefault(b3, [0, 0]); e[0] += 1; e[1] += o24[1]
         if DUMP is not None and obs:
             DUMP.append({"dex": dex, "token": L["token"], "address": L["address"], "first_age_h": L["first_age_h"], "first_reserve": L["first_reserve"],
                          "first_traders": L["first_traders_h24"], "clone": bool(clone.get(L["address"])),
@@ -256,7 +262,9 @@ def main():
         copy = {"share": pct(clones, len(ldex)), "curves": {}}
         for kind in ("original", "clone"):
             copy["curves"][kind] = chained(cl.get(dex, {}).get(kind, {}), gpairs.get((dex, kind), {}))
-        lps.append({"id": dex, "copycats": copy, "name": NAMES.get(dex, dex), "launched_24h": last24,
+        es = [{"bucket": b, "n": early.get(dex, {}).get(b, [0, 0])[0], "trading_1d": pct(early.get(dex, {}).get(b, [0, 0])[1], early.get(dex, {}).get(b, [0, 0])[0])}
+              for b in ("under 10", "10-49", "50+")]
+        lps.append({"id": dex, "early_signals": es if all(x["n"] >= MIN_N for x in es) else None, "copycats": copy, "name": NAMES.get(dex, dex), "launched_24h": last24,
                     "launched_by_day": dict(sorted(days.items())), "curve": curve, "half_life": half,
                     "predictors": pr, "tracked": sum(1 for L in launches if L["dex"] == dex)})
     lps.sort(key=lambda x: -x["launched_24h"])

@@ -509,7 +509,11 @@ async function renderToken(mint) {
   verdict += trading ? `It is still trading: ${fmtUsd(act.vol_h24)} of volume in the last 24 hours` : `It has stopped trading: ${fmtUsd(act.vol_h24)} of volume in the last 24 hours`;
   verdict += `, and its deepest pool holds ${fmtUsd(act.max_reserve_usd)}.`;
   let odds = "";
-  if (br?.next && br.paired && trading && br.now.trading > 0) {
+  if (t.launchpad && t.age_h != null && t.age_h <= 2 && lpById(t.launchpad)?.early_signals && t.first_hour_traders != null) {
+    const es = lpById(t.launchpad).early_signals, n = t.first_hour_traders;
+    const b = es[n < 10 ? 0 : n < 50 ? 1 : 2];
+    odds = `It had ${fmtInt(n)} traders in the last hour. Of ${esc(lpName)} tokens with ${b.bucket} traders in their first hour, ${fmtPct(b.trading_1d)} were still trading a day later (${fmtInt(b.n)} tokens).`;
+  } else if (br?.next && br.paired && trading && br.now.trading > 0) {
     // Conditional odds: of tokens still trading at this age, how many were still trading at the next checkpoint.
     const cond = Math.min(100, (100 * br.next.trading) / br.now.trading);
     odds = `Of ${esc(lpName)} tokens still trading at ${TWORD[br.now.t]}, about ${fmtPct(cond)} were still trading at ${TWORD[br.next.t]}. Counted from launch, only ${fmtPct(br.next.trading)} of all ${esc(lpName)} tokens get that far.`;
@@ -653,6 +657,14 @@ function reportFindings() {
       body: `Between the first hour and the sixth, the curve falls off a cliff. What is left after six hours is close to what is left after a day.`,
       viz: hbars(six.map((l) => ({ label: l.name, v: at(l, 6), note: `${fmtInt(point(l, 6).n)} tokens`, col: colorFor(lpColorIndex(l.id)) }))),
       src: "Still trading six hours after launch" });
+  }
+  const es = pf?.early_signals;
+  if (es && es[0].trading_1d != null && es[2].trading_1d) {
+    const lo = es[0], hi = es[2], ratio = lo.trading_1d > 0 ? hi.trading_1d / lo.trading_1d : null;
+    F.push({ id: "first-hour", title: `Tokens with 50 or more traders in their first hour were ${ratio ? timesWord(ratio) : "far more"} as likely to still trade a day later.`,
+      body: `Of pump.fun tokens with fewer than 10 traders in their first hour, ${fmtPct(lo.trading_1d)} were still trading a day after launch. With 50 or more, ${fmtPct(hi.trading_1d)} were. Busy is not safe: most busy tokens still die.`,
+      viz: hbars(es.map((x) => ({ label: `${x.bucket} traders`, v: x.trading_1d, note: `${fmtInt(x.n)} tokens`, col: "var(--line)" }))),
+      src: "Unique traders in the first hour; still trading a day after launch" });
   }
   const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
   if (lv && lv.true_trading > 0) {
