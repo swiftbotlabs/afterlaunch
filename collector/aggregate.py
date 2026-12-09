@@ -184,7 +184,7 @@ def main():
                     pg = gpairs.setdefault((dex, g), {}).setdefault((t0, t1), [0, 0])
                     pg[0] += 1; pg[1] += a1
         if DUMP is not None and obs:
-            DUMP.append({"dex": dex, "token": L["token"], "first_age_h": L["first_age_h"], "first_reserve": L["first_reserve"],
+            DUMP.append({"dex": dex, "token": L["token"], "address": L["address"], "first_age_h": L["first_age_h"], "first_reserve": L["first_reserve"],
                          "first_traders": L["first_traders_h24"], "clone": bool(clone.get(L["address"])),
                          "bucket": bucket, "obs": obs})
         if obs:

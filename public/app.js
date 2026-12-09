@@ -516,7 +516,7 @@ async function renderToken(mint) {
     if (t.graduated) odds += ` This one has already graduated to ${esc([...new Set(t.graduated_to)].join(", "))}, which only ${fmtPct([...br.lp.curve].reverse().find((c) => c.grad != null)?.grad)} of its peers did.`;
   } else if (br?.next) {
     odds = `Of the ${esc(lpName)} tokens we followed, ${fmtPct(br.next.trading)} were still trading at ${TWORD[br.next.t]} (${fmtInt(br.next.n)} tokens${br.next.chain ? ", sampled from Solana" : ""}).`;
-    if (br.now && br.now.t !== br.next.t) odds += ` At ${TWORD[br.now.t]} it was ${fmtPct(br.now.trading)}.`;
+    if (br.now && br.now.t !== br.next.t) odds += ` At ${TWORD[br.now.t]} the share was ${fmtPct(br.now.trading)}.`;
     if (t.graduated) odds += ` This one has already graduated to ${esc([...new Set(t.graduated_to)].join(", "))}, which only ${fmtPct([...br.lp.curve].reverse().find((c) => c.grad != null)?.grad)} of its peers did.`;
   } else if (t.launchpad) {
     odds = "Survival odds for this launchpad appear once enough of its tokens have been followed.";
