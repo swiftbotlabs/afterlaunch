@@ -259,9 +259,9 @@ function headline() {
     for (const l of STATS.launchpads) { const p = point(l, t); if (p) { n += p.n; a += (p[k] * p.n) / 100; } }
     return n >= 100 ? { pct: (100 * a) / n, n } : null;
   };
-  const d1 = agg(24, "trading"), d1l = agg(24, "liquid"), h6 = agg(6, "trading");
+  const d1 = agg(24, "trading"), h6 = agg(6, "trading");
   let s = `<p class="lede">In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
-  if (d1) s += ` One day after launch, <b>${fmtPct(d1.pct)}</b> were still trading${d1l ? ` and <b>${fmtPct(d1l.pct)}</b> held $10,000 of liquidity` : ""}.`;
+  if (d1) s += ` One day after launch, <b>${fmtPct(d1.pct)}</b> were still trading.`;
   else if (h6) s += ` Six hours after launch, <b>${fmtPct(h6.pct)}</b> were still trading.`;
   const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
   if (lv && lv.true_trading > 0 && lv.listed_trading / lv.true_trading >= 3)
