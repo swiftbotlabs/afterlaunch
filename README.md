@@ -8,14 +8,33 @@ still trading, how many hold real liquidity and how many graduated at 1 hour, 6 
 Built for the Long Tail hackathon (CoinGecko API x Superteam), Analytics, Data & Media track. All code in this
 repository was written from 8 December 2026.
 
-Live: `<deployed URL>`  ·  Demo video: `<video URL>`
+Live: https://halflife.swiftbotlab.workers.dev
+Demo video: {VIDEO_URL}
 
-<!-- screenshots: docs/home.png, docs/launchpad.png, docs/token.png, docs/wallet.png -->
+![Afterlaunch home: one hour of pump.fun launches, each dot a token](docs/home.png)
+
+| Report | Token check | Launchpads |
+|---|---|---|
+| ![The Afterlaunch Report on a phone](docs/report-mobile.png) | ![Token check on a phone](docs/token-mobile.png) | ![Home on a phone](docs/home-mobile.png) |
+
+## What it found
+
+Numbers move every hour; these are from 10 December 2026. The live figures are on the site.
+
+- **Most launches are over within the hour.** One hour after launch, 16% of pump.fun tokens still trade. Six hours
+  in, about 1 in 50 does.
+- **Market listings overstate survival by more than ten times.** Counting only pools a listing still shows, 23% of
+  month-old pump.fun tokens seem to trade. Counting every launch, found from the launch transactions on Solana, it is
+  0.55%.
+- **The first hour predicts the next day.** Of pump.fun tokens with 50 or more unique traders in their first hour,
+  10.7% still traded a day later. With fewer than 10 traders, 0.28% did. Busy is not safe: most busy tokens still die.
 
 ## What you can do with it
 
 - **Compare launchpads.** One chart and one life table show each launchpad's half-life (the age at which half of its
   tokens have stopped trading), its survival at each age and its graduation rate.
+- **Read the Afterlaunch Report.** `#/report` turns the day's data into short findings, each with its own link
+  (`#/report/first-hour`) and every number live.
 - **See what predicts survival.** Tokens grouped by their first-hours crowd, and first-of-its-name launches against
   copies of a name launched in the previous 24 hours.
 - **Look a month back.** An on-chain sample of pump.fun launches from 1 to 60 days ago, read straight from Solana,
@@ -56,9 +75,11 @@ Live: `<deployed URL>`  ·  Demo video: `<video URL>`
 Definitions are on the Method page and in `collector/aggregate.py`. A token counts as **still trading** at an age if
 its pools did at least $50 of volume in the window before that checkpoint (1 hour for 1h and 6h, 6 hours for 12h,
 24 hours from 1 day on). **Real liquidity** means $10,000 or more in one pool. **Graduated** means a pool on the
-launchpad's migration venue opened at least a minute after launch. Only tokens that entered the registry before they
+launchpad's migration venue, opened at least a minute after launch and holding at least $1,000 when first seen (bots
+open near-empty pools for most tokens). Only tokens that entered the registry before they
 were 90 hours old count, because the megafilter stops listing inactive pools after about four days. No rate is shown
-for fewer than 30 tokens.
+for fewer than 30 tokens. The on-chain sample also audits the registry: about 94% of pump.fun launches found on
+Solana are in it, and almost none of the missing ones ever trade.
 
 ## Run it yourself
 
