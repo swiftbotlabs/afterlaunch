@@ -7,7 +7,7 @@ preview_urls = false
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/", "/index.html"]
 
 # Optional: hourly stats pushed by the collector. Create with `npx wrangler kv namespace create STATS`
 # and paste the id below; without it the Worker serves public/data/stats.json.

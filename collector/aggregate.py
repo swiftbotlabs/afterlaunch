@@ -64,21 +64,59 @@ def pct(a, b):
     return None if not b else round(100.0 * a / b, 2)
 
 DUMP = [] if os.environ.get("LT_DUMP") else None
+Z = 1.96
+
+def wilson(a, n):
+    """95% Wilson interval for a share a/n, in percent."""
+    if not n:
+        return None, None
+    p = a / n; d = 1 + Z * Z / n; c = p + Z * Z / (2 * n); h = Z * math.sqrt(p * (1 - p) / n + Z * Z / (4 * n * n))
+    return round(100 * max(0.0, (c - h) / d), 2), round(100 * min(1.0, (c + h) / d), 2)
+
+class KM:
+    """Kaplan-Meier product with a Greenwood variance and a log-log 95% interval.
+    step(n, alive): n tokens at risk (observed at both checkpoints, alive at the earlier one), alive = still trading."""
+    def __init__(self):
+        self.s, self.v = 1.0, 0.0
+    def step(self, n, alive):
+        p = alive / n if n else 0.0
+        self.s *= p
+        self.v = self.v + (1 - p) / (n * p) if p > 0 else float("inf")
+        return self
+    def reset(self, a, n):
+        self.s = a / n if n else 0.0
+        self.v = (1 - self.s) / (n * self.s) if self.s > 0 else float("inf")
+        return self
+    def ci(self, n_last):
+        s = self.s
+        if s <= 0 or self.v == float("inf"):
+            # nothing alive: the upper bound is the rule of three on the last risk set
+            return 0.0, round(min(100.0, 300.0 / max(1, n_last)), 2)
+        if s >= 1:
+            return 100.0, 100.0
+        se = math.sqrt(self.v) / abs(math.log(s))
+        lo, hi = s ** math.exp(Z * se), s ** math.exp(-Z * se)
+        return round(100 * lo, 2), round(100 * hi, 2)
 
 def chained(points, pairs):
     """points: {t: [n, alive]}; pairs: {(t0, t1): [alive at t0 and seen at t1, alive at t1]}.
     Kaplan-Meier style: S(t1) = S(t0) x pair share, so cohorts of different launch hours cannot bend a curve upward."""
-    out, sv, prev = [], None, None
+    out, sv, prev, km = [], None, None, KM()
     for t in sorted(points):
         n, a = points[t]
         if n < MIN_N:
             continue
+        risk = n
         if sv is None:
-            sv = 100.0 * a / n
+            sv = 100.0 * a / n; km.reset(a, n)
         else:
             pr2 = pairs.get((prev, t))
-            sv = sv * pr2[1] / pr2[0] if pr2 and pr2[0] >= MIN_N else min(sv, 100.0 * a / n)
-        out.append({"t": t, "n": n, "trading": round(sv, 2)})
+            if pr2 and pr2[0] >= MIN_N:
+                sv = sv * pr2[1] / pr2[0]; km.step(pr2[0], pr2[1]); risk = pr2[0]
+            else:
+                sv = min(sv, 100.0 * a / n); km.reset(sv * n / 100.0, n)
+        lo, hi = km.ci(risk)
+        out.append({"t": t, "n": n, "trading": round(sv, 2), "ci": [lo, hi]})
         prev = t
     return out
 
@@ -220,19 +258,32 @@ def main():
                           "liquid": pct(s["liquid"], s["n"]), "grad": pct(s["grad"], s["n"])})
         # Chain the curve Kaplan-Meier style: S(t1) = S(t0) x share of tokens alive at t0 that are alive at t1,
         # using only tokens observed at both. Cohorts launched at different hours then cannot bend the curve upward.
+        # Greenwood 95% interval on the chained curve; censored = alive at t0 but not yet old enough
+        # (or not yet re-read) at t1: they leave the risk set instead of counting as dead.
         if curve:
             sv = curve[0]["trading"]
+            s0 = cps[curve[0]["t"]]
+            km = KM().reset(s0["trading"], s0["n"])
+            curve[0]["ci"] = list(km.ci(s0["n"]))
+            curve[0]["censored"] = 0
             for i in range(1, len(curve)):
                 t0, t1 = curve[i - 1]["t"], curve[i]["t"]
                 pr2 = pairs.get(dex, {}).get((t0, t1))
+                alive0 = cps[t0]["trading"]
                 if pr2 and pr2[0] >= MIN_N:
                     sv = sv * pr2[1] / pr2[0]
+                    km.step(pr2[0], pr2[1])
                     curve[i]["trading_cross"] = curve[i]["trading"]
                     curve[i]["trading"] = round(sv, 2)
                     curve[i]["pair_n"] = pr2[0]
+                    curve[i]["censored"] = max(0, alive0 - pr2[0])
+                    curve[i]["ci"] = list(km.ci(pr2[0]))
                 else:
                     sv = min(sv, curve[i]["trading"])
                     curve[i]["trading"] = round(sv, 2)
+                    s1 = cps[t1]
+                    km.reset(sv * s1["n"] / 100.0, s1["n"])
+                    curve[i]["ci"] = list(km.ci(s1["n"]))
         # half-life: first checkpoint where trading share falls under 50%, log-time interpolation
         half = None
         prev = None
@@ -262,7 +313,8 @@ def main():
         copy = {"share": pct(clones, len(ldex)), "curves": {}}
         for kind in ("original", "clone"):
             copy["curves"][kind] = chained(cl.get(dex, {}).get(kind, {}), gpairs.get((dex, kind), {}))
-        es = [{"bucket": b, "n": early.get(dex, {}).get(b, [0, 0])[0], "trading_1d": pct(early.get(dex, {}).get(b, [0, 0])[1], early.get(dex, {}).get(b, [0, 0])[0])}
+        es = [{"bucket": b, "n": early.get(dex, {}).get(b, [0, 0])[0], "trading_1d": pct(early.get(dex, {}).get(b, [0, 0])[1], early.get(dex, {}).get(b, [0, 0])[0]),
+               "ci": list(wilson(early.get(dex, {}).get(b, [0, 0])[1], early.get(dex, {}).get(b, [0, 0])[0]))}
               for b in ("under 10", "10-49", "50+")]
         lps.append({"id": dex, "early_signals": es if all(x["n"] >= MIN_N for x in es) else None, "copycats": copy, "name": NAMES.get(dex, dex), "launched_24h": last24,
                     "launched_by_day": dict(sorted(days.items())), "curve": curve, "half_life": half,
@@ -279,6 +331,7 @@ def main():
             # At 1 day the 24h volume window still covers launch hour, so it is not a survival reading (used for coverage only).
             if n >= MIN_N and d >= 3:
                 chain.append({"days": d, "t": d * 24, "n": n, "listed": pct(listed, n), "trading": pct(trading, n),
+                              "ci": list(wilson(trading, n)),
                               "liquid": pct(liquid, n), "grad": pct(grad, n), "sampled_at": s1})
     except sqlite3.OperationalError:
         pass

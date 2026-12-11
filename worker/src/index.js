@@ -1,3 +1,4 @@
+import { homeHTML } from "./ssr.js";
 // Afterlaunch Worker: serves the static site and a small read-only API.
 // Secrets (wrangler secret put): COINGECKO_API_KEY, SOLANA_RPC_URL (optional; public RPC otherwise).
 // KV binding STATS (optional): key "stats" holds the latest stats.json pushed by the collector.
@@ -192,6 +193,22 @@ async function getStats(env, request, key = "stats") {
   return env.ASSETS.fetch(new Request(new URL(`/data/${key}.json`, request.url)));
 }
 
+const LOADING = '<main id="main" tabindex="-1"><p class="loading">Loading the latest survival data…</p></main>';
+// The home page arrives with its numbers and first chart already in the HTML; app.js then takes over.
+async function renderIndex(request, env) {
+  const page = await env.ASSETS.fetch(new Request(new URL("/", request.url), { headers: request.headers }));
+  if (!page.ok) return page;
+  const html = await page.text();
+  try {
+    const S = await (await getStats(env, request)).json();
+    if (!S?.launchpads?.length) throw new Error("no stats");
+    const out = html.replace(LOADING, `<main id="main" tabindex="-1">${homeHTML(S)}</main>`);
+    return new Response(out, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=120" } });
+  } catch (e) {
+    return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60" } });
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -215,6 +232,7 @@ export default {
 <meta http-equiv="refresh" content="0;url=/#/lp/${id}"></head><body><a href="/#/lp/${id}">Open Afterlaunch</a></body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
     }
+    if ((p === "/" || p === "/index.html") && request.method === "GET") return renderIndex(request, env);
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(request);
     if (request.method !== "GET") return json({ error: "Only GET is supported." }, 405);
     const cache = caches.default;

@@ -200,3 +200,10 @@ form.find input::placeholder { color: var(--ink-3); }
 @media (max-width: 560px) { .hb-row { grid-template-columns: 1fr auto; } .hb-l { grid-column: 1 / -1; } }
 #main:focus { outline: none; }
 @media (max-width: 420px) { .top nav { gap: 0; } .top nav a { font-size: 14px; padding: 6px 5px; } }
+
+.chart .ciband{opacity:.13;stroke:none}
+.chart .censor{stroke-width:1.6}
+.chart .cibar{stroke-width:1.4;opacity:.55}
+.chart-note{font-size:13px;color:var(--ink-2);margin:8px 0 0}
+.ssr-finds{padding-left:1.1em;margin:8px 0 6px;max-width:68ch}
+.ssr-finds li{margin:0 0 8px;line-height:1.5}

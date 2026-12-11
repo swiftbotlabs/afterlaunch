@@ -196,15 +196,34 @@ function curveChart(lps, metric, opts = {}) {
     const d = pts.map((p, i) => `${i && adj(pts[i - 1], p) ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
     const gaps = pts.slice(1).map((p, i) => (adj(pts[i], p) ? "" : `M${xi(pts[i].t).toFixed(1)},${y(pts[i].v).toFixed(1)}L${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`)).join("");
     const dim = state.shown && !state.shown.has(lp.id) ? " dim" : "";
+    // 95% confidence band (Greenwood, log-log) along the measured stretch of the still-trading curve
+    if (metric === "trading" && !dim && opts.ci !== false) {
+      const cis = lp.curve.filter((c) => c.ci && c.trading != null);
+      if (cis.length >= 2) {
+        const up = cis.map((c) => `${xi(c.t).toFixed(1)},${y(c.ci[1]).toFixed(1)}`), dn = cis.map((c) => `${xi(c.t).toFixed(1)},${y(c.ci[0]).toFixed(1)}`).reverse();
+        s += `<polygon class="ciband" style="fill:${col}" points="${[...up, ...dn].join(" ")}"><title>${esc(lp.name)}: 95% confidence interval</title></polygon>`;
+      }
+    }
     s += `<path class="curve draw${dim}" style="stroke:${col};--len:1400" d="${d}"/>`;
     if (gaps) s += `<path class="curve gap${dim}" style="stroke:${col}" d="${gaps}"><title>${esc(lp.name)}: not measured in between</title></path>`;
-    pts.forEach((p) => { if (p.t) s += `<circle cx="${xi(p.t)}" cy="${y(p.v)}" r="3" fill="${col}" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(p.v)} at ${TLABEL[p.t]}</title></circle>`; });
+    pts.forEach((p) => {
+      if (!p.t) return;
+      const c = metric === "trading" ? lp.curve.find((k) => k.t === p.t) : null;
+      const ci = c?.ci ? ` (95% CI ${fmtPct(c.ci[0])} to ${fmtPct(c.ci[1])})` : "";
+      s += `<circle cx="${xi(p.t)}" cy="${y(p.v)}" r="3" fill="${col}" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(p.v)} at ${TLABEL[p.t]}${ci}</title></circle>`;
+      // censoring mark: tokens alive at the previous checkpoint but not yet old enough for this one leave the risk set
+      if (c?.censored && !dim) s += `<line class="censor" x1="${xi(p.t)}" x2="${xi(p.t)}" y1="${y(p.v) - 9}" y2="${y(p.v) - 4}" style="stroke:${col}"><title>${esc(lp.name)}: ${fmtInt(c.censored)} tokens not yet old enough for ${TLABEL[p.t]}, counted as censored, not dead</title></line>`;
+    });
     const chain = lp.id === "pump-fun" && (metric === "trading" || metric === "grad") ? (STATS.chain_pumpfun || []).filter((c) => xs.includes(c.t) && !lp.curve.some((k) => k.t === c.t && k[metric] != null)) : [];
     if (chain.length) {
       const from = pts[pts.length - 1];
       const cd = [from, ...chain.map((c) => ({ t: c.t, v: c[metric] }))].map((p, i) => `${i ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
       s += `<path class="curve${dim}" style="stroke:${col};stroke-dasharray:2 5" d="${cd}"/>`;
-      chain.forEach((c) => { s += `<circle cx="${xi(c.t)}" cy="${y(c[metric])}" r="3.5" fill="var(--sheet)" stroke="${col}" stroke-width="2" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(c[metric])} at ${TLABEL[c.t]} (on-chain sample of ${c.n} launches)</title></circle>`; });
+      chain.forEach((c) => {
+        const ci = metric === "trading" && c.ci ? c.ci : null;
+        if (ci && !dim && opts.ci !== false) s += `<line class="cibar" x1="${xi(c.t)}" x2="${xi(c.t)}" y1="${y(ci[1]).toFixed(1)}" y2="${y(ci[0]).toFixed(1)}" style="stroke:${col}"/>`;
+        s += `<circle cx="${xi(c.t)}" cy="${y(c[metric])}" r="3.5" fill="var(--sheet)" stroke="${col}" stroke-width="2" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(c[metric])} at ${TLABEL[c.t]} (on-chain sample of ${c.n} launches${ci ? `, 95% CI ${fmtPct(ci[0])} to ${fmtPct(ci[1])}` : ""})</title></circle>`;
+      });
       pts.push({ t: chain[chain.length - 1].t, v: chain[chain.length - 1][metric] });
     }
     const last = pts[pts.length - 1];
@@ -298,6 +317,7 @@ function renderHome() {
       <div class="metric-switch scale" role="group" aria-label="Vertical scale"><button type="button" data-scale="log" aria-pressed="${state.log}">Log</button><button type="button" data-scale="lin" aria-pressed="${!state.log}">Linear</button></div></div>
       <div id="chart">${lps.length ? curveChart(lps, state.metric, { label: "Share of tokens " + METRICS[state.metric].toLowerCase() + " by age, per launchpad" }) : `<p class="empty">The first checkpoints are still being collected. Curves appear six hours after tracking starts.</p>`}</div>
       <div class="legend" role="group" aria-label="Launchpads shown">${legend}</div>
+      <p class="chart-note">Shaded: 95% confidence interval (Kaplan-Meier, Greenwood). Ticks: tokens not yet old enough for that age, counted as censored, never as dead. Hollow dots: on-chain sample, with its 95% interval.</p>
       ${src(`Updated ${fmtWhen(STATS.generated_at)}`)}
     </div>
   </section>
@@ -610,6 +630,7 @@ function renderMethod() {
   <p><b>Graduated</b>: the token has a pool on its launchpad's migration venue (PumpSwap for pump.fun, Raydium for LetsBonk and LaunchLab, Meteora DAMM v2 for Meteora DBC and Bags), opened at least a minute after launch and holding at least $1,000 when first seen. A pool opened in the same minute as the launch is a multi-venue launch, not a graduation, and bots open pools holding a few dollars for almost every new token, so those do not count either.</p>
   <p><b>Copy</b>: a launch whose name, ignoring case and spacing, was used by another launch in the 24 hours before it.</p>
   <p><b>Half-life</b>: the age at which the still-trading share crosses 50%, interpolated on a log time scale between checkpoints.</p>
+  <p><b>Survival curve and its uncertainty</b>: the still-trading curve is a Kaplan-Meier product. From one checkpoint to the next it multiplies by the share of tokens that were trading at the first checkpoint and are still trading at the second, counting only tokens read at both. Tokens too young for the next checkpoint are right-censored: they leave the risk set at their last reading and are never counted as dead (the ticks on the chart). The shaded band is a 95% confidence interval from Greenwood's variance on a log-log scale, so it stays inside 0 to 100%. On-chain sample points and the first-hour groups use 95% Wilson intervals.</p>
   <h3>What keeps the numbers honest</h3>
   <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Afterlaunch counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
   ${coverageNote()}
@@ -662,15 +683,16 @@ function reportFindings() {
   if (es && es[0].trading_1d != null && es[2].trading_1d) {
     const lo = es[0], hi = es[2], ratio = lo.trading_1d > 0 ? hi.trading_1d / lo.trading_1d : null;
     F.push({ id: "first-hour", title: `Tokens with 50 or more traders in their first hour were ${ratio ? timesWord(ratio) : "far more"} as likely to still trade a day later.`,
-      body: `Of pump.fun tokens with fewer than 10 traders in their first hour, ${fmtPct(lo.trading_1d)} were still trading a day after launch. With 50 or more, ${fmtPct(hi.trading_1d)} were. Busy is not safe: most busy tokens still die.`,
+      body: `Of pump.fun tokens with fewer than 10 traders in their first hour, ${fmtPct(lo.trading_1d)} were still trading a day after launch. With 50 or more, ${fmtPct(hi.trading_1d)} were.${lo.ci && hi.ci ? ` The 95% intervals (${fmtPct(lo.ci[0])} to ${fmtPct(lo.ci[1])}, and ${fmtPct(hi.ci[0])} to ${fmtPct(hi.ci[1])}) are far apart.` : ""} Busy is not safe: most busy tokens still die.`,
       viz: hbars(es.map((x) => ({ label: `${x.bucket} traders`, v: x.trading_1d, note: `${fmtInt(x.n)} tokens`, col: "var(--line)" }))),
       src: "Unique traders in the first hour; still trading a day after launch" });
   }
   const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
   if (lv && lv.true_trading > 0) {
     const r = lv.listed_trading / lv.true_trading;
+    const lvci = (STATS.chain_pumpfun || []).find((c) => c.t === lv.t)?.ci;
     F.push({ id: "listings", title: `Market listings make month-old tokens look ${timesWord(r)} healthier than they are.`,
-      body: `Listings stop showing a pool a few days after it goes quiet. Count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}.`,
+      body: `Listings stop showing a pool a few days after it goes quiet. Count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}${lvci ? `; even the top of its 95% interval is ${fmtPct(lvci[1])}` : ""}.`,
       viz: hbars([{ label: "Counting listed pools", v: lv.listed_trading, note: `of ${fmtInt(lv.listed)} pools`, col: "var(--dead)" },
         { label: "Counting every launch", v: lv.true_trading, note: `of ${fmtInt(lv.true_n)} launches`, col: "var(--line)" }]),
       src: "Listed pools: CoinGecko API megafilter. Launches: Solana mainnet" });
