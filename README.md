@@ -40,7 +40,7 @@ Numbers move every hour; the site dates each one. These are from 11 December 202
   on-chain sample of 1,119 launches gives 0.63% (0.30-1.29).
 - **Registry audit.** Of 3,381 pump.fun launches found on chain in the tracked hours, 92.6% are in the registry, and
   426 of the 428 that traded.
-- **Tests.** `python3 -m unittest discover -s tests` (18) and `node --test tests/ssr.test.mjs` (4). They include an
+- **Tests.** `python3 -m unittest discover -s tests` (19) and `node --test tests/ssr.test.mjs` (4). They include an
   end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
   worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
 - Second forward test, pre-registered before its data exists: `analysis/PREREG_forward2.md` (launches 10 Dec 06:06 to 13 Dec 12:00 UTC, run 14 Dec).
@@ -134,3 +134,5 @@ public/                    the site (no framework, no build step)
 ```
 
 Not financial advice. Afterlaunch only reads public data and never asks anyone to sign anything.
+
+MIT licensed: see `LICENSE`.
