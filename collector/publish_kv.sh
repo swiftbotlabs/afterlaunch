@@ -3,7 +3,16 @@
 # Needs: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, LT_KV_ID (namespace id). Prints only the status.
 set -euo pipefail
 F="${LT_OUT:-$(dirname "$0")/../public/data/stats.json}"
-python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['launchpads'] is not None" "$F"
+# Refuse stale or fixture files: the hourly stats must be fresh (12-11: a stale copy restored from git went live).
+python3 - "$F" "${LT_MAX_AGE_H:-3}" <<'PY'
+import json, sys
+from datetime import datetime, timezone
+d = json.load(open(sys.argv[1]))
+assert d.get("launchpads"), "no launchpads"
+age = (datetime.now(timezone.utc) - datetime.strptime(d["generated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)).total_seconds() / 3600
+if age > float(sys.argv[2]):
+    sys.exit(f"refusing to publish: stats generated {age:.1f} h ago (> {sys.argv[2]} h)")
+PY
 put() {
   curl -s -o /dev/null -w "%{http_code}" -X PUT \
     "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces/${LT_KV_ID}/values/$1" \

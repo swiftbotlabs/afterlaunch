@@ -8,3 +8,6 @@ node_modules/
 __pycache__/
 collector/run.sh
 collector/run_chain.sh
+# live data: written hourly by the collector, never restored from git
+public/data/stats.json
+public/data/cohort.json

@@ -5,6 +5,24 @@ import json, math, os, sqlite3, subprocess, sys, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Tests never touch the live data files: every output goes to a temp dir, and the run fails if public/data changed.
+import hashlib  # noqa: E402
+_TMP_OUT = tempfile.mkdtemp()
+os.environ["LT_OUT"] = os.path.join(_TMP_OUT, "stats.json")
+os.environ.pop("LT_DUMP", None)
+PUBLIC_DATA = os.path.join(ROOT, "public", "data")
+
+def _snapshot():
+    out = {}
+    for n in sorted(os.listdir(PUBLIC_DATA)) if os.path.isdir(PUBLIC_DATA) else []:
+        with open(os.path.join(PUBLIC_DATA, n), "rb") as fh:
+            out[n] = hashlib.sha256(fh.read()).hexdigest()
+    return out
+
+_BEFORE = _snapshot()
+
+def tearDownModule():
+    assert _snapshot() == _BEFORE, "a test wrote to public/data"
 sys.path.insert(0, os.path.join(ROOT, "collector"))
 sys.path.insert(0, os.path.join(ROOT, "analysis"))
 import aggregate  # noqa: E402
@@ -108,6 +126,7 @@ class EndToEnd(unittest.TestCase):
                 c.execute("insert into checks2(address, target_age_h, json) values (?,?,?)", (a, 24, vol(h6=100 if alive else 0, h24=500)))
         c.commit(); c.close()
         out = os.path.join(cls.tmp, "stats.json")
+        assert not os.path.abspath(out).startswith(PUBLIC_DATA)
         env = dict(os.environ, LT_DB=db, LT_OUT=out)
         subprocess.run([sys.executable, os.path.join(ROOT, "collector", "aggregate.py")], env=env, check=True, capture_output=True)
         cls.S = json.load(open(out))
