@@ -43,6 +43,8 @@ Numbers move every hour; the site dates each one. These are from 11 December 202
 - **Tests.** `python3 -m unittest discover -s tests` (18) and `node --test tests/ssr.test.mjs` (4). They include an
   end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
   worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
+- Second forward test, pre-registered before its data exists: `analysis/PREREG_forward2.md` (launches 10 Dec 06:06 to 13 Dec 12:00 UTC, run 14 Dec).
+- Sensitivity of "dead": every curve is also computed at $10, $250 and $1,000 of volume (toggle on the site). On pump.fun, 1 hour: 18.8% / 8.9% / 4.1%; 3 days: 0.83% / 0.32% / 0.16%. Levels move, the steep early fall does not: at every line fewer than 1 in 50 pump.fun tokens trades after a day. Mid-table launchpads swap places at the stricter lines.
 
 ## What you can do with it
 

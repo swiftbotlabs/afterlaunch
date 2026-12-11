@@ -8,6 +8,8 @@ Pre-registered claims: (1) the order under 10 < 10-49 < 50+ holds on tokens laun
 (2) 50+ tokens are more than ten times as likely to still trade a day later as under-10 tokens;
 (3) each held-out rate is reported with its 95% Wilson interval next to the published one.
 
+Usage (second, pre-registered test: analysis/PREREG_forward2.md):
+  python3 analysis/forward_test.py dump.json 2026-12-10T06:06:00Z 2026-12-13T12:00:00Z
 Usage: LT_DUMP=dump.json LT_OUT=/tmp/x.json python3 collector/aggregate.py   (writes the per-token dump)
        python3 analysis/forward_test.py dump.json [cutoff ISO time]
 """
@@ -26,12 +28,12 @@ def wilson(a, n):
 def bucket3(b):
     return "under 10" if b == "0-9" else "10-49" if b == "10-49" else "50+"
 
-def run(rows, cutoff=PUBLISHED_AT, dex="pump-fun"):
+def run(rows, cutoff=PUBLISHED_AT, dex="pump-fun", until=None):
     out = {b: [0, 0] for b in PUBLISHED}
     for r in rows:
         if r["dex"] != dex or not r.get("bucket") or r["first_age_h"] is None or r["first_age_h"] > 2.5:
             continue
-        if (r.get("created_at") or "") < cutoff:
+        if (r.get("created_at") or "") < cutoff or (until and r["created_at"] >= until):
             continue
         o24 = next((o for o in r["obs"] if o[0] == 24), None)
         if not o24:
@@ -50,8 +52,9 @@ def run(rows, cutoff=PUBLISHED_AT, dex="pump-fun"):
 if __name__ == "__main__":
     rows = json.load(open(sys.argv[1]))
     cut = sys.argv[2] if len(sys.argv) > 2 else PUBLISHED_AT
-    res = run(rows, cut)
-    held = [r for r in rows if r["dex"] == "pump-fun" and (r.get("created_at") or "") >= cut]
+    until = sys.argv[3] if len(sys.argv) > 3 else None
+    res = run(rows, cut, until=until)
+    held = [r for r in rows if r["dex"] == "pump-fun" and (r.get("created_at") or "") >= cut and (not until or r["created_at"] < until)]
     res["launched_from"] = cut
     res["launched_to"] = max((r["created_at"] for r in held if any(o[0] == 24 for o in r["obs"])), default=None)
     res["published"] = {b: {"pct": p, "n": n} for b, (p, n) in PUBLISHED.items()}

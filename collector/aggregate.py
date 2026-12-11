@@ -20,6 +20,7 @@ DB = os.environ.get("LT_DB", os.path.join(os.path.dirname(os.path.dirname(os.pat
 OUT = os.environ.get("LT_OUT", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "public", "data", "stats.json"))
 CHECKS = [1, 6, 12, 24, 72, 168, 336, 720]
 VOL_MIN = 50.0
+SENS_VOL = [10.0, 250.0, 1000.0]  # other 'still trading' thresholds shown by the sensitivity toggle
 LIQ_MIN = 10000.0
 MAX_FIRST_AGE = 90.0
 MIN_N = 30
@@ -120,6 +121,21 @@ def chained(points, pairs):
         prev = t
     return out
 
+def sens_curves(by_thr, main_curve):
+    """Survival under other volume thresholds. Where a checkpoint pair is too small to chain, the estimate falls back to a
+    cross-section; a stricter threshold can never keep more tokens alive, so each curve is kept on its side of the main one."""
+    ref = {p["t"]: p["trading"] for p in main_curve}
+    out = {}
+    for thr, v in sorted(by_thr.items()):
+        cur = chained(*v)
+        for p in cur:
+            m = ref.get(p["t"])
+            if m is None:
+                continue
+            p["trading"] = min(p["trading"], m) if thr > VOL_MIN else max(p["trading"], m)
+        out[str(int(thr))] = cur
+    return out
+
 def main():
     c = sqlite3.connect(DB, timeout=300)
     c.row_factory = sqlite3.Row
@@ -155,6 +171,7 @@ def main():
     pred = {}  # dex -> bucket -> checkpoint -> [n, alive]
     early = {}  # dex -> first-hour traders bucket -> [n, alive at a day] (tokens first seen within 2.5 h)
     survivors = []
+    sens = {}  # dex -> threshold -> (points {t: [n, alive]}, pairs {(t0, t1): [n, alive]})
     launched = {}  # dex -> day -> count
     for L in launches:
         dex = L["dex"]
@@ -178,6 +195,7 @@ def main():
                 bucket = "0-9" if v < 10 else "10-49" if v < 50 else "50-199" if v < 200 else "200+"
         latest = None
         obs = []
+        vols = []
         for t in CHECKS:
             if t == 1:
                 if not (L["first_age_h"] <= 2.5 and L["address"] in first2):
@@ -208,12 +226,25 @@ def main():
                 grad = any(created + timedelta(seconds=GRAD_GAP_S) <= parse(x["created_at"]) <= created + timedelta(hours=t) for x in tok_dests)
                 latest = (t, trading, liquid, res)
             obs.append([t, trading, liquid, grad])
+            vols.append(vol)
         # A token that trades at a later checkpoint was not dead at an earlier one: "still trading at age t"
         # means it traded in the window at t or at any later checkpoint we observed (death is absorbing).
         later = False
         for o in reversed(obs):
             o[1] = o[1] or later
             later = o[1]
+        # sensitivity: the same absorbing-death survival under other volume thresholds
+        for thr in SENS_VOL:
+            al, later2 = [], False
+            for (o, v) in reversed(list(zip(obs, vols))):
+                a = v >= thr or later2; later2 = a; al.append((o[0], a))
+            al.reverse()
+            sp, sq = sens.setdefault(dex, {}).setdefault(thr, ({}, {}))
+            for tt, a in al:
+                x = sp.setdefault(tt, [0, 0]); x[0] += 1; x[1] += a
+            for (t0, a0), (t1, a1) in zip(al, al[1:]):
+                if a0:
+                    x = sq.setdefault((t0, t1), [0, 0]); x[0] += 1; x[1] += a1
         groups = ["clone" if clone.get(L["address"]) else "original"] + (["b:" + bucket] if bucket else [])
         for (t0, a0, _, _), (t1, a1, _, _) in zip(obs, obs[1:]):
             if a0:  # alive at t0 and observed again at t1
@@ -316,7 +347,8 @@ def main():
         es = [{"bucket": b, "n": early.get(dex, {}).get(b, [0, 0])[0], "trading_1d": pct(early.get(dex, {}).get(b, [0, 0])[1], early.get(dex, {}).get(b, [0, 0])[0]),
                "ci": list(wilson(early.get(dex, {}).get(b, [0, 0])[1], early.get(dex, {}).get(b, [0, 0])[0]))}
               for b in ("under 10", "10-49", "50+")]
-        lps.append({"id": dex, "early_signals": es if all(x["n"] >= MIN_N for x in es) else None, "copycats": copy, "name": NAMES.get(dex, dex), "launched_24h": last24,
+        lps.append({"id": dex, "early_signals": es if all(x["n"] >= MIN_N for x in es) else None,
+                    "sensitivity": sens_curves(sens.get(dex, {}), curve), "copycats": copy, "name": NAMES.get(dex, dex), "launched_24h": last24,
                     "launched_by_day": dict(sorted(days.items())), "curve": curve, "half_life": half,
                     "predictors": pr, "tracked": sum(1 for L in launches if L["dex"] == dex)})
     lps.sort(key=lambda x: -x["launched_24h"])
@@ -327,11 +359,16 @@ def main():
                                    sum(vol_h24 >= ? and reserve >= ?),
                                    sum(dexes != '' and dexes != 'pump-fun'), min(sampled_at), max(sampled_at)
                             from chain_samples group by target_days order by target_days""", (VOL_MIN, VOL_MIN, LIQ_MIN)).fetchall()
+        sens_chain = {}
+        for thr in SENS_VOL:
+            for d, a in c.execute("select target_days, sum(vol_h24 >= ?) from chain_samples group by target_days", (thr,)):
+                sens_chain.setdefault(d, {})[str(int(thr))] = a or 0
         for d, n, listed, trading, liquid, grad, s0, s1 in rows:
             # At 1 day the 24h volume window still covers launch hour, so it is not a survival reading (used for coverage only).
             if n >= MIN_N and d >= 3:
                 chain.append({"days": d, "t": d * 24, "n": n, "listed": pct(listed, n), "trading": pct(trading, n),
                               "ci": list(wilson(trading, n)),
+                              "sens": {k: {"trading": pct(a, n), "ci": list(wilson(a, n))} for k, a in sens_chain.get(d, {}).items()},
                               "liquid": pct(liquid, n), "grad": pct(grad, n), "sampled_at": s1})
     except sqlite3.OperationalError:
         pass
@@ -368,7 +405,7 @@ def main():
     calls = c.execute("select coalesce(sum(calls),0) from runs").fetchone()[0]
     first = c.execute("select min(first_seen_at) from pools").fetchone()[0]
     out = {"generated_at": t_now.strftime("%Y-%m-%dT%H:%M:%SZ"), "tracking_since": first,
-           "definitions": {"vol_min_usd": VOL_MIN, "liq_min_usd": LIQ_MIN, "max_first_age_h": MAX_FIRST_AGE,
+           "definitions": {"vol_min_usd": VOL_MIN, "sens_vol_usd": SENS_VOL, "liq_min_usd": LIQ_MIN, "max_first_age_h": MAX_FIRST_AGE,
                            "min_n": MIN_N, "checkpoints_h": CHECKS},
            "tokens_tracked": len(launches), "api_calls_logged": calls,
            "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing, "registry_coverage": coverage}

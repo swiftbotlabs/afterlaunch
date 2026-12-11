@@ -11,7 +11,7 @@ const METRICS = { trading: "Still trading", liquid: "$10k+ liquidity", grad: "Gr
 const EXAMPLE_TOKENS = [];
 let STATS = null;
 let COHORT = null;
-let state = { metric: "trading", shown: null, log: true };
+let state = { metric: "trading", shown: null, log: true, vmin: 50 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtInt = (n) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
@@ -54,6 +54,14 @@ const churn = (x) => {
   const ci = (STATS.chain_pumpfun || []).find((c) => c.t === x.t)?.ci;
   return ` Across ${h.readings} readings since ${fmtDate(h.since)}, the listed share moved between ${fmtPct(h.min)} and ${fmtPct(h.max)}, because the day of launches being read slides forward and a few hundred listed pools heat up or cool down.${ci ? ` The on-chain share is measured on about a thousand launches; its 95% interval today tops out at ${fmtPct(ci[1])}.` : ""}`;
 };
+const fmtDay = (iso) => fmtDate(iso);
+// Why the 7-day and later checkpoints can be empty: a token reaches a checkpoint only once it is that old.
+function lateNote(S) {
+  const since = new Date(S.tracking_since), full = (h) => new Date(since.getTime() + h * 3600e3);
+  const next = [168, 336, 720].find((h) => full(h) > new Date());
+  if (!next) return "";
+  return `The registry started on ${fmtDate(S.tracking_since)}, so no tracked token is ${TWORD[next]} old yet: that column fills in from ${fmtDate(full(next).toISOString())}. Until then, pump.fun's longer-run figures come from the on-chain sample of launches 3 to 60 days old (below), and other launchpads show "not yet".`;
+}
 const CG_LINK = `<a class="cg" href="https://www.coingecko.com/en/api?utm_source=afterlaunch&utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="16" height="16">Data by CoinGecko API</a>`;
 const src = (extra) => `<div class="src">${CG_LINK}<span>${extra || ""}</span></div>`;
 
@@ -173,7 +181,20 @@ let resizeT;
 let drawChart = null; // set by the page that owns #chart
 function redraw() { const c = document.getElementById("chart"); if (c && drawChart) c.innerHTML = drawChart(); }
 addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(redraw, 150); });
+// The volume a token needs in a window to count as still trading; other thresholds come from the sensitivity curves.
+const VMINS = [10, 50, 250, 1000];
+const sensOn = (metric) => metric === "trading" && state.vmin !== 50;
+function withVmin(lps, metric) {
+  if (!sensOn(metric)) return lps;
+  return lps.map((lp) => ({ ...lp, curve: (lp.sensitivity?.[state.vmin] || []).map((p) => ({ ...p })) }));
+}
+function chainFor(metric) {
+  const ch = STATS.chain_pumpfun || [];
+  if (!sensOn(metric)) return ch;
+  return ch.map((c) => ({ ...c, trading: c.sens?.[state.vmin]?.trading ?? null, ci: c.sens?.[state.vmin]?.ci })).filter((c) => c.trading != null);
+}
 function curveChart(lps, metric, opts = {}) {
+  lps = withVmin(lps, metric);
   const W = Math.max(300, Math.min(1040, opts.w || chartWidth())), narrow = W < 560;
   const H = opts.h || (narrow ? 260 : 360), L = 38, R = narrow ? 14 : 132, T = 12, B = 30;
   const xs = [0, ...CHECKS];
@@ -221,7 +242,7 @@ function curveChart(lps, metric, opts = {}) {
       // censoring mark: tokens alive at the previous checkpoint but not yet old enough for this one leave the risk set
       if (c?.censored && !dim) s += `<line class="censor" x1="${xi(p.t)}" x2="${xi(p.t)}" y1="${y(p.v) - 9}" y2="${y(p.v) - 4}" style="stroke:${col}"><title>${esc(lp.name)}: ${fmtInt(c.censored)} tokens not yet old enough for ${TLABEL[p.t]}, counted as censored, not dead</title></line>`;
     });
-    const chain = lp.id === "pump-fun" && (metric === "trading" || metric === "grad") ? (STATS.chain_pumpfun || []).filter((c) => xs.includes(c.t) && !lp.curve.some((k) => k.t === c.t && k[metric] != null)) : [];
+    const chain = lp.id === "pump-fun" && (metric === "trading" || metric === "grad") ? chainFor(metric).filter((c) => xs.includes(c.t) && !lp.curve.some((k) => k.t === c.t && k[metric] != null)) : [];
     if (chain.length) {
       const from = pts[pts.length - 1];
       const cd = [from, ...chain.map((c) => ({ t: c.t, v: c[metric] }))].map((p, i) => `${i ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
@@ -308,7 +329,7 @@ function renderHome() {
       <td>${fmtHalf(l.half_life)}</td>
       <td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td>
       <td>${p24 ? fmtPct(p24.trading) : "–"}</td>
-      <td>${p168 ? fmtPct(p168.trading) : "–"}</td>
+      <td>${p168 ? fmtPct(p168.trading) : l.id === "pump-fun" && STATS.chain_pumpfun?.find((c) => c.t === 168) ? `${fmtPct(STATS.chain_pumpfun.find((c) => c.t === 168).trading)}<span class="n">on-chain sample</span>` : `<span title="Not measured yet: the registry started on ${fmtDay(STATS.tracking_since)}">not yet</span>`}</td>
       <td class="hide-sm">${p24 ? fmtPct(p24.liquid) : "–"}</td>
       <td class="hide-sm">${lastGrad ? fmtPct(lastGrad.grad) + `<span class="n">by ${TLABEL[lastGrad.t]}</span>` : "–"}</td>
       <td class="hide-sm">${l.curve.length >= 2 ? spark(l) : ""}</td></tr>`;
@@ -321,10 +342,11 @@ function renderHome() {
     <h2>Launchpads compared</h2>
     <div class="chart-wrap">
       <div class="chart-controls"><div class="metric-switch" role="group" aria-label="What to plot">${switcher}</div>
+      <div class="metric-switch vmin" role="group" aria-label="Volume needed to count as still trading"><span class="sw-lbl">Trading means at least</span>${VMINS.map((v) => `<button type="button" data-vmin="${v}" aria-pressed="${state.vmin === v}">$${fmtInt(v)}</button>`).join("")}</div>
       <div class="metric-switch scale" role="group" aria-label="Vertical scale"><button type="button" data-scale="log" aria-pressed="${state.log}">Log</button><button type="button" data-scale="lin" aria-pressed="${!state.log}">Linear</button></div></div>
       <div id="chart">${lps.length ? curveChart(lps, state.metric, { label: "Share of tokens " + METRICS[state.metric].toLowerCase() + " by age, per launchpad" }) : `<p class="empty">The first checkpoints are still being collected. Curves appear six hours after tracking starts.</p>`}</div>
       <div class="legend" role="group" aria-label="Launchpads shown">${legend}</div>
-      <p class="chart-note">Shaded: 95% confidence interval (Kaplan-Meier, Greenwood). Ticks: tokens not yet old enough for that age, counted as censored, never as dead. Hollow dots: on-chain sample, with its 95% interval.</p>
+      <p class="chart-note">Shaded: 95% confidence interval (Kaplan-Meier, Greenwood). Ticks: tokens not yet old enough for that age, counted as censored, never as dead. Hollow dots: on-chain sample, with its 95% interval. Change "Trading means at least" to see the same curves at a stricter or looser line; the shape holds.</p>
       ${src(`Updated ${fmtWhen(STATS.generated_at)}`)}
     </div>
   </section>
@@ -333,6 +355,7 @@ function renderHome() {
   <div class="scroll"><table class="life">
     <thead><tr><th>Launchpad</th><th>Launched, 24h</th><th>Half-life</th><th class="hide-sm">Trading at 6h</th><th>at 1 day</th><th>at 7 days</th><th class="hide-sm">$10k+ liquid at 1 day</th><th class="hide-sm">Graduated</th><th class="hide-sm"><span class="sr">Curve</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
+  <p class="small">${lateNote(STATS)}</p>
   ${src(`${fmtInt(STATS.tokens_tracked)} tokens tracked since ${fmtDate(STATS.tracking_since)}`)}
   ${biasSection()}
   ${longRunSection()}
@@ -348,6 +371,7 @@ function renderHome() {
   bindFind();
   if (COHORT) bindCohort(COHORT);
   main.querySelectorAll("[data-scale]").forEach((b) => b.addEventListener("click", () => { state.log = b.dataset.scale === "log"; main.querySelectorAll("[data-scale]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); redraw(); }));
+  main.querySelectorAll("[data-vmin]").forEach((b) => b.addEventListener("click", () => { state.vmin = +b.dataset.vmin; main.querySelectorAll("[data-vmin]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); redraw(); }));
   main.querySelectorAll("[data-metric]").forEach((b) => b.addEventListener("click", () => { state.metric = b.dataset.metric; main.querySelectorAll("[data-metric]").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); redraw(); }));
   main.querySelectorAll("[data-lp]").forEach((b) => b.addEventListener("click", () => {
     const id = b.dataset.lp;
@@ -397,7 +421,7 @@ function longRunSection() {
   const rows = ch.map((c) => `<tr><td class="age">${c.days} ${c.days === 1 ? "day" : "days"}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}</td><td>${fmtPct(c.grad)}</td><td class="hide-sm">${fmtPct(c.listed)}</td></tr>`).join("");
   const m = ch.find((c) => c.days === 30) || ch[ch.length - 1];
   return `<h2>A month later</h2>
-  <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""} Each row is a random sample of about ${fmtInt(Math.round(ch.reduce((a, c) => a + c.n, 0) / ch.length / 100) * 100)} launches, so a gap of a few tenths of a point between rows is a handful of tokens, not a trend.</p>
+  <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""} Each row is a random sample of about ${fmtInt(Math.round(ch.reduce((a, c) => a + c.n, 0) / ch.length / 100) * 100)} launches, so a gap of a few tenths of a point between rows is a handful of tokens, not a trend. The sample covers pump.fun only: a pump.fun launch is the one transaction that touches its mint authority, so launches can be listed directly. On Meteora DBC and Raydium LaunchLab every trade touches the same program accounts as a launch, so finding a day's launches means reading every trade of that day to pick them out; for those launchpads the longer columns fill in from our own registry as it ages.</p>
   <div class="scroll"><table class="life"><thead><tr><th>Launched</th><th>Sampled</th><th>Still trading</th><th>Graduated</th><th class="hide-sm">Has market data</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${src("Launches sampled from Solana mainnet")}`;
 }
@@ -638,7 +662,8 @@ function renderMethod() {
   <p><b>Copy</b>: a launch whose name, ignoring case and spacing, was used by another launch in the 24 hours before it.</p>
   <p><b>Half-life</b>: the age at which the still-trading share crosses 50%, interpolated on a log time scale between checkpoints.</p>
   <p><b>Survival curve and its uncertainty</b>: the still-trading curve is a Kaplan-Meier product. From one checkpoint to the next it multiplies by the share of tokens that were trading at the first checkpoint and are still trading at the second, counting only tokens read at both. Tokens too young for the next checkpoint are right-censored: they leave the risk set at their last reading and are never counted as dead (the ticks on the chart). The shaded band is a 95% confidence interval from Greenwood's variance on a log-log scale, so it stays inside 0 to 100%. On-chain sample points and the first-hour groups use 95% Wilson intervals.</p>
-  <p><b>Checking the numbers</b>: the first-hour finding was published on 9 Dec 18:50 UTC (0.18%, 2.4% and 14.4% still trading a day later for under 10, 10-49 and 50+ first-hour traders). On the 20,555 pump.fun tokens launched after that, to 10 Dec 06:05 UTC, the order held and the gap stayed above ten times: 0.52%, 2.38% and 11.44%. At 3 days, the registry's curve and a separate on-chain sample agree within their intervals. An automated test runs the whole pipeline on a synthetic registry whose answers are worked out by hand.</p>
+  <p><b>Checking the numbers</b>: the first-hour finding was published on 9 Dec 18:50 UTC (0.18%, 2.4% and 14.4% still trading a day later for under 10, 10-49 and 50+ first-hour traders). On the 20,555 pump.fun tokens launched after that, to 10 Dec 06:05 UTC, the order held and the gap stayed above ten times: 0.52%, 2.38% and 11.44%. At 3 days, the registry's curve and a separate on-chain sample agree within their intervals. A second forward test is pre-registered in the repository (analysis/PREREG_forward2.md) on launches from 10 Dec 06:06 to 13 Dec 12:00 UTC, with its pass or fail rules written before the data exists; it is run on 14 Dec. An automated test runs the whole pipeline on a synthetic registry whose answers are worked out by hand.</p>
+  <p><b>How sensitive is "dead"?</b> A token counts as trading when it did at least $50 of volume in the window. The toggle above the chart redraws every curve at $10, $250 and $1,000. On pump.fun the share still trading after an hour moves from 18.8% at $10 to 4.1% at $1,000, and after 3 days from 0.83% to 0.16%: the level moves, the steep early fall does not. At every line, fewer than 1 in 50 pump.fun tokens still trades after a day. Launchpads in the middle of the table swap places at the stricter lines, so compare them at the line you care about.</p>
   <h3>What keeps the numbers honest</h3>
   <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Afterlaunch counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
   ${coverageNote()}

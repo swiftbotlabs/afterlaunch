@@ -15,6 +15,7 @@ const fmtHalf = (hl) => {
   const h = hl.h;
   return h < 2 ? Math.round(h * 60) + " min" : h < 48 ? (h < 10 ? h.toFixed(1) : Math.round(h)) + " h" : (h / 24).toFixed(1) + " days";
 };
+const fmtDay = (iso) => { const d = new Date(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
 const fmtWhen = (iso) => { const d = new Date(iso); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`; };
 const CG = `<a class="cg" href="https://www.coingecko.com/en/api?utm_source=afterlaunch&amp;utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="16" height="16">Data by CoinGecko API</a>`;
 const src = (extra) => `<div class="src">${CG}<span>${extra || ""}</span></div>`;
@@ -88,7 +89,7 @@ export function homeHTML(S) {
   if (lv && lv.true_trading > 0) finds.push(`Counting only pools a market listing still shows, ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Counting every launch found on Solana, it is ${fmtPct(lv.true_trading)}.`);
   const rows = S.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length).map((l) => {
     const p24 = point(l, 24), p168 = point(l, 168), p6 = point(l, 6);
-    return `<tr><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td><td>${fmtInt(l.launched_24h)}</td><td>${fmtHalf(l.half_life)}</td><td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td><td>${p24 ? fmtPct(p24.trading) : "–"}</td><td>${p168 ? fmtPct(p168.trading) : "–"}</td></tr>`;
+    return `<tr><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td><td>${fmtInt(l.launched_24h)}</td><td>${fmtHalf(l.half_life)}</td><td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td><td>${p24 ? fmtPct(p24.trading) : "–"}</td><td>${p168 ? fmtPct(p168.trading) : l.id === "pump-fun" && S.chain_pumpfun?.find((c) => c.t === 168) ? `${fmtPct(S.chain_pumpfun.find((c) => c.t === 168).trading)}<span class="n">on-chain sample</span>` : `<span title="Not measured yet: the registry started on ${fmtDay(S.tracking_since)}">not yet</span>`}</td></tr>`;
   }).join("");
   return `<section class="hero" data-ssr="1">
     <h1>Most new Solana tokens are gone within hours. Here is how long they last.</h1>
@@ -101,5 +102,6 @@ export function homeHTML(S) {
   ${finds.length ? `<h2>What the data shows today</h2><ul class="ssr-finds">${finds.map((f) => `<li>${f}</li>`).join("")}</ul><p class="small"><a href="#/report">Read the Afterlaunch Report</a></p>` : ""}
   <h2>The life table</h2>
   <div class="scroll"><table class="life"><thead><tr><th>Launchpad</th><th>Launched, 24h</th><th>Half-life</th><th class="hide-sm">Trading at 6h</th><th>at 1 day</th><th>at 7 days</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="small">The registry started on ${fmtDay(S.tracking_since)}; a token reaches a checkpoint only once it is that old, so the 7-day column fills in a week after that. pump.fun's longer-run figures come from an on-chain sample of launches 3 to 60 days old.</p>
   ${src(`${fmtInt(S.tokens_tracked)} tokens tracked`)}`;
 }

@@ -207,3 +207,5 @@ form.find input::placeholder { color: var(--ink-3); }
 .chart-note{font-size:13px;color:var(--ink-2);margin:8px 0 0}
 .ssr-finds{padding-left:1.1em;margin:8px 0 6px;max-width:68ch}
 .ssr-finds li{margin:0 0 8px;line-height:1.5}
+.metric-switch .sw-lbl{font-size:13px;color:var(--ink-3);padding:0 6px 0 8px;align-self:center;white-space:nowrap}
+.chart-controls{flex-wrap:wrap;gap:8px}

@@ -155,6 +155,19 @@ class EndToEnd(unittest.TestCase):
         h = self.pf["half_life"]["h"]
         self.assertTrue(1 < h < 6, h)
 
+    def test_sensitivity_curves_ordered_by_threshold(self):
+        # a stricter volume line can only keep fewer tokens trading: $10 >= $50 >= $250 >= $1,000 at every age
+        for l in self.S["launchpads"]:
+            s = l.get("sensitivity") or {}
+            if not s:
+                continue
+            main = {p["t"]: p["trading"] for p in l["curve"] if p.get("trading") is not None}
+            by = {k: {p["t"]: p["trading"] for p in v if p.get("trading") is not None} for k, v in s.items()}
+            for t, m in main.items():
+                vals = [by.get("10", {}).get(t), m, by.get("250", {}).get(t), by.get("1000", {}).get(t)]
+                vals = [v for v in vals if v is not None]
+                self.assertEqual(vals, sorted(vals, reverse=True), (l.get("id"), t, vals))
+
     def test_no_rate_from_too_few_tokens(self):
         for l in self.S["launchpads"]:
             for p in l["curve"]:
