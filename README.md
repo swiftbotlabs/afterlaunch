@@ -77,7 +77,10 @@ its pools did at least $50 of volume in the window before that checkpoint (1 hou
 24 hours from 1 day on). **Real liquidity** means $10,000 or more in one pool. **Graduated** means a pool on the
 launchpad's migration venue, opened at least a minute after launch and holding at least $1,000 when first seen (bots
 open near-empty pools for most tokens). Only tokens that entered the registry before they
-were 90 hours old count, because the megafilter stops listing inactive pools after about four days. No rate is shown
+were 90 hours old count, because the megafilter stops listing inactive pools after about four days. The still-trading curve is a Kaplan-Meier product over
+tokens read at both neighbouring checkpoints; tokens too young for the next checkpoint are right-censored, never counted
+as dead. The chart shades a 95% interval (Greenwood variance, log-log), and on-chain samples carry 95% Wilson intervals.
+The home page is server-rendered, so its numbers and first chart load without JavaScript. No rate is shown
 for fewer than 30 tokens. The on-chain sample also audits the registry: about 94% of pump.fun launches found on
 Solana are in it, and almost none of the missing ones ever trade.
 
