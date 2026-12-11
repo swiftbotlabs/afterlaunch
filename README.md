@@ -19,15 +19,30 @@ Demo video: https://youtu.be/h5d05MaYWSY
 
 ## What it found
 
-Numbers move every hour; these are from 10 December 2026. The live figures are on the site.
+Numbers move every hour; the site dates each one. These are from 11 December 2026, 06:23 UTC.
 
-- **Most launches are over within the hour.** One hour after launch, 16% of pump.fun tokens still trade. Six hours
-  in, about 1 in 50 does.
-- **Market listings overstate survival by more than ten times.** Counting only pools a listing still shows, 23% of
-  month-old pump.fun tokens seem to trade. Counting every launch, found from the launch transactions on Solana, it is
-  0.55%.
-- **The first hour predicts the next day.** Of pump.fun tokens with 50 or more unique traders in their first hour,
-  10.7% still traded a day later. With fewer than 10 traders, 0.28% did. Busy is not safe: most busy tokens still die.
+- **Most launches are over within the hour.** One hour after launch, 14.6% of pump.fun tokens still trade. Six hours
+  in, about 1 in 43 does.
+- **Market listings overstate survival.** For month-old pump.fun tokens, listed pools against every launch found on
+  Solana: 16.98% against 0.73% on 9 Dec (23 times), 23.42% against 0.55% on 10 Dec (43 times), 8.33% against 0.47% on
+  11 Dec (18 times). The listed share swings (7.9% to 23.4% across 12 readings since 8 Dec) as the day of launches being
+  read slides forward; each daily on-chain sample stayed under 1%.
+- **The first hour is the strongest early signal.** pump.fun tokens with 50 or more unique traders in their first hour
+  were about 32 times as likely to still trade a day later as tokens with fewer than 10 (11.0% against 0.35%). It is a
+  signal, not a guarantee: 89% of the busy tokens still stopped trading within a day.
+
+## How the numbers are checked
+
+- **Forward test.** The first-hour finding was published on 9 Dec 18:50 UTC (0.18%, 2.4%, 14.4% for under 10, 10-49
+  and 50+ traders). On the 20,555 pump.fun tokens launched after that, to 10 Dec 06:05 UTC, the order held and the gap
+  stayed above ten times: 0.52%, 2.38%, 11.44% (95% intervals 0.41-0.65, 2.00-2.82, 9.83-13.28). `analysis/forward_test.py`.
+- **Two independent methods agree.** At 3 days the registry's Kaplan-Meier curve gives 0.55% (0.50-0.61); a random
+  on-chain sample of 1,119 launches gives 0.63% (0.30-1.29).
+- **Registry audit.** Of 3,381 pump.fun launches found on chain in the tracked hours, 92.6% are in the registry, and
+  426 of the 428 that traded.
+- **Tests.** `python3 -m unittest discover -s tests` (18) and `node --test tests/ssr.test.mjs` (4). They include an
+  end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
+  worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
 
 ## What you can do with it
 
@@ -73,8 +88,8 @@ Numbers move every hour; these are from 10 December 2026. The live figures are o
 ## Method, in short
 
 Definitions are on the Method page and in `collector/aggregate.py`. A token counts as **still trading** at an age if
-its pools did at least $50 of volume in the window before that checkpoint (1 hour for 1h and 6h, 6 hours for 12h,
-24 hours from 1 day on). **Real liquidity** means $10,000 or more in one pool. **Graduated** means a pool on the
+its pools did at least $50 of volume in the window before that checkpoint (1 hour for 1h and 6h, 6 hours for 12h and
+1 day, 24 hours from 3 days on, so no window reaches back to the launch hour). **Real liquidity** means $10,000 or more in one pool. **Graduated** means a pool on the
 launchpad's migration venue, opened at least a minute after launch and holding at least $1,000 when first seen (bots
 open near-empty pools for most tokens). Only tokens that entered the registry before they
 were 90 hours old count, because the megafilter stops listing inactive pools after about four days. The still-trading curve is a Kaplan-Meier product over

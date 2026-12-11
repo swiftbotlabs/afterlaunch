@@ -8,7 +8,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtInt = (n) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
 const fmtPct = (p, d) => (p == null ? "–" : (p < 1 && p > 0 ? p.toFixed(d ?? 2) : p < 10 ? p.toFixed(d ?? 1) : Math.round(p)) + "%");
-const timesWord = (r) => (r >= 10 ? "more than ten times" : r >= 1.5 ? `${r.toFixed(1)} times` : "slightly");
+const timesWord = (r) => (r >= 10 ? `${Math.round(r)} times` : r >= 1.5 ? `${r.toFixed(1)} times` : "slightly");
 const fmtHalf = (hl) => {
   if (!hl) return "–";
   if (hl.lt) return "under " + (TLABEL[hl.lt] || hl.lt + "h");
@@ -84,7 +84,7 @@ export function homeHTML(S) {
   const h1 = point(pf, 1), h6 = point(pf, 6);
   if (h1) finds.push(`An hour after launch, ${fmtPct(100 - h1.trading, 0)} of pump.fun tokens have already stopped trading${h6 ? `; six hours in, about 1 in ${fmtInt(100 / h6.trading)} is still trading` : ""}.`);
   const es = pf?.early_signals;
-  if (es && es[0].trading_1d && es[2].trading_1d) finds.push(`Tokens with 50 or more traders in their first hour were ${timesWord(es[2].trading_1d / es[0].trading_1d)} as likely to still trade a day later (${fmtPct(es[2].trading_1d)} against ${fmtPct(es[0].trading_1d)} for under 10 traders).`);
+  if (es && es[0].trading_1d && es[2].trading_1d) finds.push(`Tokens with 50 or more traders in their first hour were ${timesWord(es[2].trading_1d / es[0].trading_1d)} as likely to still trade a day later (${fmtPct(es[2].trading_1d)} against ${fmtPct(es[0].trading_1d)} for under 10 traders). It is a signal, not a guarantee: ${fmtPct(100 - es[2].trading_1d, 0)} of the busy tokens still stopped trading within a day.`);
   if (lv && lv.true_trading > 0) finds.push(`Counting only pools a market listing still shows, ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Counting every launch found on Solana, it is ${fmtPct(lv.true_trading)}.`);
   const rows = S.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length).map((l) => {
     const p24 = point(l, 24), p168 = point(l, 168), p6 = point(l, 6);

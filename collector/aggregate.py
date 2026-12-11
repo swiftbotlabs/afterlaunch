@@ -228,7 +228,7 @@ def main():
                 b3 = "under 10" if bucket == "0-9" else "10-49" if bucket == "10-49" else "50+"
                 e = early.setdefault(dex, {}).setdefault(b3, [0, 0]); e[0] += 1; e[1] += o24[1]
         if DUMP is not None and obs:
-            DUMP.append({"dex": dex, "token": L["token"], "address": L["address"], "first_age_h": L["first_age_h"], "first_reserve": L["first_reserve"],
+            DUMP.append({"dex": dex, "token": L["token"], "created_at": L["created_at"], "address": L["address"], "first_age_h": L["first_age_h"], "first_reserve": L["first_reserve"],
                          "first_traders": L["first_traders_h24"], "clone": bool(clone.get(L["address"])),
                          "bucket": bucket, "obs": obs})
         if obs:
@@ -341,7 +341,10 @@ def main():
                 where dex='pump-fun' and taken_at = (select max(taken_at) from probes q where q.dex=p.dex and q.age_h=p.age_h)
                 order by age_h"""):
             truth = next((x for x in chain if x["t"] == age), None)
+            hist = [pct(tr, li) for li, tr in c.execute("select listed, trading from probes where dex='pump-fun' and age_h=? and listed >= ? order by taken_at", (age, MIN_N))]
+            first = c.execute("select min(taken_at) from probes where dex='pump-fun' and age_h=?", (age,)).fetchone()[0]
             listing.append({"t": age, "listed": listed, "listed_trading": pct(trading, listed),
+                            "history": {"readings": len(hist), "min": min(hist) if hist else None, "max": max(hist) if hist else None, "since": first},
                             "capped": listed >= 2000, "taken_at": taken,
                             "true_trading": truth["trading"] if truth else None, "true_n": truth["n"] if truth else None})
     except sqlite3.OperationalError:
