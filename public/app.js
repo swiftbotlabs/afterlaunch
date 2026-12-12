@@ -9,6 +9,7 @@ const PALETTE = ["#2F55D4", "#D2542F", "#0F7B6C", "#8A4FC4", "#C98A00", "#2B8BB8
 const PALETTE_DARK = ["#7D9BFF", "#FF8A66", "#45C2A8", "#C59BFF", "#F0BE4A", "#6CC4EE", "#F07DB6", "#A9CF5E"];
 const METRICS = { trading: "Still trading", liquid: "$10k+ liquidity", grad: "Graduated" };
 const EXAMPLE_TOKENS = [];
+const ENTRY = { when: "11 Dec 2026, 06:23 UTC", day: "11 Dec", listed: "8.33%", onchain: "0.47%", ci: "0.20–1.08%", n: "1,075", times: "18 times" };
 let STATS = null;
 let COHORT = null;
 let state = { metric: "trading", shown: null, log: true, vmin: 50 };
@@ -310,9 +311,7 @@ function headline() {
   let s = `<p class="lede">In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
   if (d1) s += ` One day after launch, <b>${fmtPct(d1.pct)}</b> were still trading.`;
   else if (h6) s += ` Six hours after launch, <b>${fmtPct(h6.pct)}</b> were still trading.`;
-  const lv = (STATS.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
-  if (lv && lv.true_trading > 0 && lv.listed_trading / lv.true_trading >= 3)
-    s += ` A month on, ${fmtPct(lv.true_trading)} of pump.fun launches still trade, ${timesWord(lv.listed_trading / lv.true_trading)} fewer than market listings suggest.`;
+  if ((STATS.listing_view || []).length) s += ` A month on (reading of ${ENTRY.day}), ${ENTRY.onchain} of pump.fun launches still traded, ${ENTRY.times} fewer than market listings suggested (${ENTRY.listed}).`;
   return s + "</p>";
 }
 
@@ -410,7 +409,8 @@ function biasSection() {
     <td style="text-align:left;width:38%"><span class="hbar true" style="width:${Math.max(1, (100 * x.true_trading) / max)}%"></span>${fmtPct(x.true_trading)}<span class="n">of ${fmtInt(x.true_n)} launches</span></td></tr>`).join("");
   return `<h2>Why other survival numbers look better</h2>
   <p class="lede" style="font-size:19px">Count only the pools a listing still shows, and ${fmtPct(m.listed_trading)} of ${({ 168: "week", 336: "two-week", 504: "three-week", 720: "month", 1080: "45-day", 1440: "two-month" })[m.t] || Math.round(m.t / 24) + "-day"}-old pump.fun tokens seem to trade. Count every launch, and it is ${fmtPct(m.true_trading)}${ratio && ratio >= 1.5 ? `, ${timesWord(ratio)} lower` : ""}.</p>
-  <p class="small">Market listings stop showing a pool a few days after it goes quiet, so a study built on them only sees the survivors. Afterlaunch takes its denominator from Solana itself: the launch transactions. Readings from ${fmtWhen(m.taken_at)}.${churn(m)}</p>
+  <p class="pin"><b>The reading we quote (fixed, ${ENTRY.when}):</b> ${ENTRY.listed} of listed month-old pump.fun pools still traded, against ${ENTRY.onchain} of ${ENTRY.n} launches found on Solana (95% interval ${ENTRY.ci}): ${ENTRY.times} healthier in listings. The table below is the latest hourly reading; the listed share moves as the sampled launch day slides forward, while every daily on-chain sample has stayed under 1%.</p>
+  <p class="small">Market listings stop showing a pool a few days after it goes quiet, so any study built on them (including one on CoinGecko's megafilter) counts only the survivors and overstates survival. Afterlaunch takes its denominator from Solana itself: the launch transactions. Readings from ${fmtWhen(m.taken_at)}.${churn(m)}</p>
   <div class="scroll"><table class="life"><thead><tr><th>Age</th><th style="text-align:left">Counting listed pools</th><th style="text-align:left">Counting every launch</th></tr></thead><tbody>${bars}</tbody></table></div>
   ${src("Listed pools: CoinGecko API megafilter. Launches: Solana mainnet")}`;
 }
@@ -724,8 +724,8 @@ function reportFindings() {
   if (lv && lv.true_trading > 0) {
     const r = lv.listed_trading / lv.true_trading;
     const lvci = (STATS.chain_pumpfun || []).find((c) => c.t === lv.t)?.ci;
-    F.push({ id: "listings", title: `Market listings make month-old tokens look ${timesWord(r)} healthier than they are.`,
-      body: `Listings stop showing a pool a few days after it goes quiet. Count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}${lvci ? `; even the top of its 95% interval is ${fmtPct(lvci[1])}` : ""}. Reading of ${fmtWhen(lv.taken_at)}.${churn(lv).replace(/ The on-chain share is measured.*$/, "")}`,
+    F.push({ id: "listings", title: `Market listings made month-old tokens look ${ENTRY.times} healthier than they were (reading of ${ENTRY.day}).`,
+      body: `Listings stop showing a pool a few days after it goes quiet. On ${ENTRY.day}: ${ENTRY.listed} listed against ${ENTRY.onchain} of ${ENTRY.n} launches. In the latest hourly reading, count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}${lvci ? `; even the top of its 95% interval is ${fmtPct(lvci[1])}` : ""}. Reading of ${fmtWhen(lv.taken_at)}.${churn(lv).replace(/ The on-chain share is measured.*$/, "")}`,
       viz: hbars([{ label: "Counting listed pools", v: lv.listed_trading, note: `of ${fmtInt(lv.listed)} pools`, col: "var(--dead)" },
         { label: "Counting every launch", v: lv.true_trading, note: `of ${fmtInt(lv.true_n)} launches`, col: "var(--line)" }]),
       src: "Listed pools: CoinGecko API megafilter. Launches: Solana mainnet" });

@@ -23,10 +23,11 @@ Numbers move every hour; the site dates each one. These are from 11 December 202
 
 - **Most launches are over within the hour.** One hour after launch, 14.6% of pump.fun tokens still trade. Six hours
   in, about 1 in 43 does.
-- **Market listings overstate survival.** For month-old pump.fun tokens, listed pools against every launch found on
-  Solana: 16.98% against 0.73% on 9 Dec (23 times), 23.42% against 0.55% on 10 Dec (43 times), 8.33% against 0.47% on
-  11 Dec (18 times). The listed share swings (7.9% to 23.4% across 12 readings since 8 Dec) as the day of launches being
-  read slides forward; each daily on-chain sample stayed under 1%.
+- **Market listings overstate survival 18 times.** The reading we quote, fixed at 11 Dec 2026, 06:23 UTC: 8.33% of
+  listed month-old pump.fun pools still traded, against 0.47% of 1,075 launches found on Solana (95% interval
+  0.20-1.08%). Listings drop a pool a few days after it goes quiet, so any study built on them (CoinGecko's megafilter
+  included) counts only survivors. The listed share moves with the sampled launch day (7.9% to 23.4% across 12 readings
+  since 8 Dec; 23 times on 9 Dec, 43 times on 10 Dec); every daily on-chain sample stayed under 1%.
 - **The first hour is the strongest early signal.** pump.fun tokens with 50 or more unique traders in their first hour
   were about 32 times as likely to still trade a day later as tokens with fewer than 10 (11.0% against 0.35%). It is a
   signal, not a guarantee: 89% of the busy tokens still stopped trading within a day.
