@@ -32,6 +32,25 @@ Numbers move every hour; the site dates each one. These are from 11 December 202
   were about 32 times as likely to still trade a day later as tokens with fewer than 10 (11.0% against 0.35%). It is a
   signal, not a guarantee: 89% of the busy tokens still stopped trading within a day.
 
+## What "still trades" means
+
+A token still trades at an age if it did at least $50 of volume, summed over all of its pools (token level, every venue
+including the graduation pool), in the window just before that age: 1 hour for the 1h and 6h checks, 6 hours for 12h and
+1 day, 24 hours for 3 days and later. A token that trades at a later check counts as alive at the earlier ones. The
+on-chain sample uses the same $50 over the last 24 hours, read today. The site's toggle redraws every curve at $10,
+$250 and $1,000.
+
+**Against CoinGecko's pump.fun study** (June 2026: 68.67% made their last bonding-curve trade on launch day, 4.55% still
+traded after 90 days): the study counts one trade of any size, any time after an age, leaves out tokens that never
+traded and reads only the bonding curve; Afterlaunch asks for $50 in a window, counts every launch and reads every pool.
+So the study's ~31% past launch day and Afterlaunch's ~1-2% at one day measure different things. The site's Method page
+shows the live figures at each threshold.
+
+**Why the on-chain points can cross.** Each age in the on-chain sample is a different launch day read once, with a
+handful of trading tokens per thousand, so a later age can read higher than an earlier one; the site shows each
+reading's count and 95% interval, and the survival chart pools neighbouring ages that would rise so the curve never
+goes up.
+
 ## How the numbers are checked
 
 - **Forward test.** The first-hour finding was published on 9 Dec 18:50 UTC (0.18%, 2.4%, 14.4% for under 10, 10-49

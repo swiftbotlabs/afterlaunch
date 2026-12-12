@@ -194,6 +194,33 @@ function chainFor(metric) {
   if (!sensOn(metric)) return ch;
   return ch.map((c) => ({ ...c, trading: c.sens?.[state.vmin]?.trading ?? null, ci: c.sens?.[state.vmin]?.ci })).filter((c) => c.trading != null);
 }
+// Wilson 95% interval for k of n, in percent.
+function wilson(k, n) {
+  if (!n) return null;
+  const z = 1.96, p = k / n, d = 1 + (z * z) / n, c = (p + (z * z) / (2 * n)) / d, h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
+  return [100 * Math.max(0, c - h), 100 * Math.min(1, c + h)];
+}
+// Each on-chain age is a separate launch day read once, so with a handful of survivors per thousand a later age can read
+// higher than an earlier one. A survival curve cannot rise: for the chart, neighbouring ages that would rise are pooled
+// (pool-adjacent-violators, weighted by sample size) and the interval is recomputed on the pooled counts.
+function monotoneChain(chain, metric, start) {
+  const blocks = [];
+  for (const c of chain) {
+    const k = (c[metric] * c.n) / 100;
+    blocks.push({ ts: [c.t], n: c.n, k });
+    while (blocks.length > 1 && blocks[blocks.length - 1].k / blocks[blocks.length - 1].n > blocks[blocks.length - 2].k / blocks[blocks.length - 2].n) {
+      const b = blocks.pop(), a = blocks[blocks.length - 1];
+      a.ts.push(...b.ts); a.n += b.n; a.k += b.k;
+    }
+  }
+  const out = [];
+  for (const b of blocks) {
+    let v = (100 * b.k) / b.n;
+    if (start != null) v = Math.min(v, start);
+    for (const t of b.ts) out.push({ ...chain.find((c) => c.t === t), [metric]: v, ci: metric === "trading" ? wilson(Math.round(b.k), b.n) : null, pooled: b.ts.length > 1 ? b.ts : null, pooled_n: b.n });
+  }
+  return out;
+}
 function curveChart(lps, metric, opts = {}) {
   lps = withVmin(lps, metric);
   const W = Math.max(300, Math.min(1040, opts.w || chartWidth())), narrow = W < 560;
@@ -243,15 +270,16 @@ function curveChart(lps, metric, opts = {}) {
       // censoring mark: tokens alive at the previous checkpoint but not yet old enough for this one leave the risk set
       if (c?.censored && !dim) s += `<line class="censor" x1="${xi(p.t)}" x2="${xi(p.t)}" y1="${y(p.v) - 9}" y2="${y(p.v) - 4}" style="stroke:${col}"><title>${esc(lp.name)}: ${fmtInt(c.censored)} tokens not yet old enough for ${TLABEL[p.t]}, counted as censored, not dead</title></line>`;
     });
-    const chain = lp.id === "pump-fun" && (metric === "trading" || metric === "grad") ? chainFor(metric).filter((c) => xs.includes(c.t) && !lp.curve.some((k) => k.t === c.t && k[metric] != null)) : [];
+    let chain = lp.id === "pump-fun" && (metric === "trading" || metric === "grad") ? chainFor(metric).filter((c) => xs.includes(c.t) && !lp.curve.some((k) => k.t === c.t && k[metric] != null)) : [];
     if (chain.length) {
       const from = pts[pts.length - 1];
+      chain = monotoneChain(chain, metric, from?.v);
       const cd = [from, ...chain.map((c) => ({ t: c.t, v: c[metric] }))].map((p, i) => `${i ? "L" : "M"}${xi(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
       s += `<path class="curve${dim}" style="stroke:${col};stroke-dasharray:2 5" d="${cd}"/>`;
       chain.forEach((c) => {
         const ci = metric === "trading" && c.ci ? c.ci : null;
         if (ci && !dim && opts.ci !== false) s += `<line class="cibar" x1="${xi(c.t)}" x2="${xi(c.t)}" y1="${y(ci[1]).toFixed(1)}" y2="${y(ci[0]).toFixed(1)}" style="stroke:${col}"/>`;
-        s += `<circle cx="${xi(c.t)}" cy="${y(c[metric])}" r="3.5" fill="var(--sheet)" stroke="${col}" stroke-width="2" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(c[metric])} at ${TLABEL[c.t]} (on-chain sample of ${c.n} launches${ci ? `, 95% CI ${fmtPct(ci[0])} to ${fmtPct(ci[1])}` : ""})</title></circle>`;
+        s += `<circle cx="${xi(c.t)}" cy="${y(c[metric])}" r="3.5" fill="var(--sheet)" stroke="${col}" stroke-width="2" class="${dim.trim()}"><title>${esc(lp.name)}: ${fmtPct(c[metric])} at ${TLABEL[c.t]} (on-chain sample of ${c.pooled ? `${fmtInt(c.pooled_n)} launches, ages ${c.pooled.map((t) => TLABEL[t]).join(", ")} pooled so the curve cannot rise` : `${c.n} launches`}${ci ? `, 95% CI ${fmtPct(ci[0])} to ${fmtPct(ci[1])}` : ""})</title></circle>`;
       });
       pts.push({ t: chain[chain.length - 1].t, v: chain[chain.length - 1][metric] });
     }
@@ -418,11 +446,14 @@ function biasSection() {
 function longRunSection() {
   const ch = STATS.chain_pumpfun || [];
   if (!ch.length) return "";
-  const rows = ch.map((c) => `<tr><td class="age">${c.days} ${c.days === 1 ? "day" : "days"}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}</td><td>${fmtPct(c.grad)}</td><td class="hide-sm">${fmtPct(c.listed)}</td></tr>`).join("");
+  const rows = ch.map((c) => `<tr><td class="age">${c.days} ${c.days === 1 ? "day" : "days"}</td><td>${fmtInt(c.n)}</td><td>${fmtPct(c.trading)}<span class="n">${fmtInt(Math.round((c.trading * c.n) / 100))} of ${fmtInt(c.n)}${c.ci ? ` · 95% ${fmtPct(c.ci[0])}–${fmtPct(c.ci[1])}` : ""}</span></td><td>${fmtPct(c.grad)}</td><td class="hide-sm">${fmtPct(c.listed)}</td></tr>`).join("");
   const m = ch.find((c) => c.days === 30) || ch[ch.length - 1];
+  const late = ch.filter((c) => c.days >= 7), lk = late.reduce((a, c) => a + Math.round((c.trading * c.n) / 100), 0), ln = late.reduce((a, c) => a + c.n, 0), lci = wilson(lk, ln);
+  const pooledNote = late.length >= 2 && ln ? `<p class="pin">Each row is a different launch day, read once today, and each holds only a handful of trading tokens per thousand, so a later age can read higher than an earlier one (the intervals overlap). Read together, ${fmtInt(lk)} of ${fmtInt(ln)} pump.fun tokens launched ${late[0].days} to ${late[late.length - 1].days} days ago still trade: ${fmtPct((100 * lk) / ln)} (95% ${fmtPct(lci[0])}–${fmtPct(lci[1])}). The survival chart pools neighbouring ages that would rise, so its curve never goes up.</p>` : "";
   return `<h2>A month later</h2>
   <p class="small">To see further back than our own registry, Afterlaunch samples pump.fun launches straight from Solana: it finds the launch transactions on a given day and reads each token's market today. ${m ? `Of ${fmtInt(m.n)} tokens launched ${m.days} days ago, ${fmtPct(m.trading)} still trade.` : ""} Each row is a random sample of about ${fmtInt(Math.round(ch.reduce((a, c) => a + c.n, 0) / ch.length / 100) * 100)} launches, so a gap of a few tenths of a point between rows is a handful of tokens, not a trend. The sample covers pump.fun only: a pump.fun launch is the one transaction that touches its mint authority, so launches can be listed directly. On Meteora DBC and Raydium LaunchLab every trade touches the same program accounts as a launch, so finding a day's launches means reading every trade of that day to pick them out; for those launchpads the longer columns fill in from our own registry as it ages.</p>
   <div class="scroll"><table class="life"><thead><tr><th>Launched</th><th>Sampled</th><th>Still trading</th><th>Graduated</th><th class="hide-sm">Has market data</th></tr></thead><tbody>${rows}</tbody></table></div>
+  ${pooledNote}
   ${src("Launches sampled from Solana mainnet")}`;
 }
 
@@ -651,7 +682,9 @@ function coverageNote() {
 }
 function renderMethod() {
   const d = STATS.definitions;
+  const pfm = lpById("pump-fun"), sv = (k, t) => (k === "50" ? point(pfm, t)?.trading : pfm?.sensitivity?.[k]?.find((p) => p.t === t)?.trading);
   main.innerHTML = `<h1>How Afterlaunch measures survival</h1>
+  <p class="pin"><b>"Still trades", in one line:</b> a token still trades at an age if it did at least $${d.vol_min_usd} of volume, summed over all of its pools (token level, every venue including the graduation pool), in the window just before that age: 1 hour (1h and 6h checks), 6 hours (12h and 1 day) or 24 hours (3 days and later). A token that trades at a later check counts as alive at the earlier ones. The on-chain sample uses the same $${d.vol_min_usd} over the last 24 hours, read today.</p>
   <div class="note">
   <p>Every hour, Afterlaunch asks the CoinGecko API's on-chain megafilter for every pool opened on each Solana launchpad in the hour before: pump.fun, LetsBonk, Raydium LaunchLab, Meteora DBC, Bags, Moonshot and the rest. Each pool's base token joins our registry with its launch time and its first-hour numbers. It also records new pools on the venues tokens graduate to (PumpSwap, Raydium, Meteora DAMM v2, Orca), so a token that leaves its bonding curve is still followed.</p>
   <p>At ${d.checkpoints_h.slice(1).map((t) => TLABEL[t]).join(", ")} after launch, Afterlaunch re-reads every pool of every token, 50 pools per call, through the multi-pool endpoint. Dead pools stay in that endpoint, so the dead are counted too.</p>
@@ -669,7 +702,15 @@ function renderMethod() {
   ${coverageNote()}
   <p>No rate is shown for fewer than ${d.min_n} tokens. Every table lists how many tokens it is built on.</p>
   <p>Tracking started on ${fmtWhen(STATS.tracking_since)}, with a backfill of the pools still listed at that time. The 14-day and 30-day checkpoints fill in as the cohorts age.</p>
-  <p>For comparison, CoinGecko's own research in June 2026 found that 68.67% of pump.fun tokens stopped trading on launch day and 4.55% were still traded after 90 days. Afterlaunch extends that kind of study to every launchpad and keeps it live.</p>
+  <h3 id="coingecko-study">Why CoinGecko's pump.fun study finds more survivors</h3>
+  <p>CoinGecko's research of June 2026 (18.67 million pump.fun tokens launched 14 Jan 2024 to 18 Jun 2026) found that 68.67% made their last bonding-curve trade on launch day, so about 31% traded at least once after it, and 4.55% were still traded after 90 days. Afterlaunch shows ${fmtPct(sv("50", 24))} still trading at one day. Both can be right, because they measure different things:</p>
+  <ul>
+  <li><b>Any trade against real trading.</b> In the study a single trade of any size, at any time after an age, makes a token a survivor at that age. Afterlaunch asks for at least $${d.vol_min_usd} of volume in the window before each check.</li>
+  <li><b>Tokens that never trade.</b> The study leaves out tokens that never traded. Afterlaunch counts every launch it finds, so every share is taken over a larger base.</li>
+  <li><b>Bonding curve only.</b> The study reads bonding-curve trades and notes it can miss tokens that moved to PumpSwap, Raydium or Meteora. Afterlaunch reads every pool, graduation pools included.</li>
+  <li><b>Period.</b> The study spans two and a half years of launches; Afterlaunch measures launches since 8 Dec 2026 (registry) and the last 60 days (on-chain sample).</li>
+  </ul>
+  <p>Loosening the threshold moves Afterlaunch toward the study but not near it: at one day, ${fmtPct(sv("10", 24))} of pump.fun tokens did $10 or more, ${fmtPct(sv("50", 24))} did $50 or more and ${fmtPct(sv("1000", 24))} did $1,000 or more. We have not rebuilt the study's "any trade, ever after" rule on our registry, so we do not split the remaining gap between these causes. The point for a trader is the same in both: a token alive at launch is very unlikely to be trading in earnest a day later.</p>
   <h3>A month back, straight from Solana</h3>
   <p>Our registry only reaches back to the day tracking started. For older pump.fun cohorts, Afterlaunch samples launches on-chain: every pump.fun launch is a Create transaction that involves the pump.fun mint authority account. For each target age it picks random moments in that day, lists the launch transactions just before each moment (<span class="mono">getSignaturesForAddress</span>), reads each one (<span class="mono">getTransaction</span>) to get the new mint, then asks the CoinGecko API what that token is doing today. Launches with no market data count as not trading.</p>
   <h3>Where each number comes from</h3>
