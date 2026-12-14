@@ -1,0 +1,28 @@
+{
+ "entry": {
+  "day": "14 Dec",
+  "span": "8–14 Dec",
+  "readings": "25",
+  "listed": "12.2%",
+  "listedRange": "1.5–23.4%",
+  "listedN": "185 to 325",
+  "onchain": "0.28%",
+  "ci": "0.20–0.39%",
+  "n": "11,979",
+  "k": "33",
+  "ages": "27 to 33 days",
+  "times": "about 44 times",
+  "timesRange": "5.3 to 84 times"
+ },
+ "check": {
+  "median_x": 43.75,
+  "min_x": 5.32,
+  "max_x": 83.64,
+  "readings_above_ci_top": 25,
+  "n_readings": 25,
+  "median_x_vs_ci": [
+   31.4,
+   61.2
+  ]
+ }
+}

@@ -19,15 +19,17 @@ Demo video: https://youtu.be/h5d05MaYWSY
 
 ## What it found
 
-Numbers move every hour; the site dates each one. These are from 11 December 2026, 06:23 UTC.
+Numbers move every hour; the site dates each one. The first and last are from 11 December 2026, 06:23 UTC; the
+listing gap is the median of every reading from 8–14 Dec against one pooled on-chain sample read on 14 Dec.
 
 - **Most launches are over within the hour.** One hour after launch, 14.6% of pump.fun tokens still trade. Six hours
   in, about 1 in 43 does.
-- **Market listings overstate survival 18 times.** The reading we quote, fixed at 11 Dec 2026, 06:23 UTC: 8.33% of
-  listed month-old pump.fun pools still traded, against 0.47% of 1,075 launches found on Solana (95% interval
-  0.20-1.08%). Listings drop a pool a few days after it goes quiet, so any study built on them (CoinGecko's megafilter
-  included) counts only survivors. The listed share moves with the sampled launch day (7.9% to 23.4% across 12 readings
-  since 8 Dec; 23 times on 9 Dec, 43 times on 10 Dec); every daily on-chain sample stayed under 1%.
+- **Market listings overstate survival about 44 times.** Across 25 readings (8–14 Dec 2026), a median
+  12.2% of the month-old pump.fun pools that CoinGecko's megafilter still listed were trading ($50 or more in
+  24 hours; 185 to 325 listed pools per reading, range 1.5–23.4%). Of 11,979 pump.fun launches found on
+  Solana, aged 27 to 33 days and read on 14 Dec, 33 still trade: 0.28% (95% interval 0.20–0.39%).
+  Reading by reading, listings look 5.3 to 84 times healthier. Listings drop a pool a few days after it goes quiet, so
+  any study built on them (CoinGecko's megafilter included) counts only survivors.
 - **The first hour is the strongest early signal.** pump.fun tokens with 50 or more unique traders in their first hour
   were about 32 times as likely to still trade a day later as tokens with fewer than 10 (11.0% against 0.35%). It is a
   signal, not a guarantee: 89% of the busy tokens still stopped trading within a day.
@@ -60,7 +62,7 @@ goes up.
   on-chain sample of 1,119 launches gives 0.63% (0.30-1.29).
 - **Registry audit.** Of 3,381 pump.fun launches found on chain in the tracked hours, 92.6% are in the registry, and
   426 of the 428 that traded.
-- **Tests.** `python3 -m unittest discover -s tests` (19) and `node --test tests/ssr.test.mjs` (4). They include an
+- **Tests.** `python3 -m unittest discover -s tests` (20) and `node --test tests/ssr.test.mjs` (4). They include an
   end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
   worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
 - **Second forward test (14 Dec 2026): passed.** Pre-registered on 11 Dec in `analysis/PREREG_forward2.md`, before its
@@ -141,6 +143,8 @@ set -a; . ./.env; set +a
 python3 collector/collect.py backfill 1 90   # registry of every launch from the last ~4 days
 python3 collector/collect.py loop            # hourly: new launches + checkpoints + stats.json
 python3 collector/chain_sample.py 7 14 30    # optional: on-chain sample of older pump.fun cohorts
+python3 collector/chain_pool.py 27 33 50 240 month   # pooled month-old sample (kept, only grows)
+python3 analysis/freeze_entry.py public/data/stats.json   # the frozen listing-gap figure
 python3 collector/aggregate.py               # writes public/data/stats.json
 
 # site + API (Cloudflare Worker)
@@ -157,6 +161,7 @@ For hourly updates without redeploying, create a KV namespace, bind it as `STATS
 ```
 collector/collect.py       registry + checkpoints (CoinGecko API)
 collector/chain_sample.py  on-chain sample of pump.fun launches (Solana RPC + CoinGecko API)
+collector/chain_pool.py    pooled on-chain sample of month-old launches for the listing gap
 collector/aggregate.py     definitions and the published numbers
 worker/src/index.js        Worker: /api/stats, /api/token/:mint, /api/wallet/:address, static site
 public/                    the site (no framework, no build step)

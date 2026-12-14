@@ -194,5 +194,22 @@ class ForwardTest(unittest.TestCase):
         self.assertTrue(res["ratio_over_10"])
 
 
+class ListingGap(unittest.TestCase):
+    """The frozen listing-gap figure: median and range of the per-reading ratios against one pooled share."""
+    def test_median_and_range(self):
+        import freeze_entry
+        S = {"listing_gap": {"pool": {"n": 10000, "trading_n": 50, "trading": 0.5, "ci": [0.38, 0.66], "age_days": [27, 33],
+                                      "sampled_to": "2026-12-14T13:30:00Z"},
+                             "readings": [{"taken_at": f"2026-12-{d:02d}T00:00:00Z", "listed": 200 + d, "listed_trading": v}
+                                          for d, v in ((8, 2.0), (9, 5.0), (10, 10.0), (11, 20.0), (15, 99.0))]}}
+        E = freeze_entry.freeze(S, "2026-12-14T23:00:00Z")  # the 15 Dec reading is after the cut-off
+        self.assertEqual(E["readings"], "4")
+        self.assertEqual(E["listed"], "7.5%")          # median of 2, 5, 10, 20
+        self.assertEqual(E["times"], "about 15 times")  # 7.5 / 0.5
+        self.assertEqual(E["timesRange"], "4.0 to 40 times")
+        self.assertEqual(E["span"], "8–11 Dec")
+        self.assertEqual(E["n"], "10,000")
+
+
 if __name__ == "__main__":
     unittest.main()

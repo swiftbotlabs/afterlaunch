@@ -386,6 +386,33 @@ def main():
                             "true_trading": truth["trading"] if truth else None, "true_n": truth["n"] if truth else None})
     except sqlite3.OperationalError:
         pass
+    # Listing gap on a pooled denominator: every hourly listing reading of month-old pump.fun pools (720 h, +-12 h)
+    # against one pooled on-chain sample of launches 27-33 days old (chain_pool, never replaced, so it only grows).
+    listing_gap = None
+    try:
+        r = c.execute("""select count(*), sum(vol_h24 >= ?), min(launched_at), max(launched_at), min(sampled_at), max(sampled_at)
+                         from chain_pool where label='month'""", (VOL_MIN,)).fetchone()
+        if r and r[0] and r[0] >= MIN_N:
+            n, k = r[0], r[1] or 0
+            pool = {"n": n, "trading_n": k, "trading": pct(k, n), "ci": list(wilson(k, n)), "age_days": [27, 33],
+                    "launched_from": datetime.fromtimestamp(r[2], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if r[2] else None,
+                    "launched_to": datetime.fromtimestamp(r[3], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if r[3] else None,
+                    "sampled_from": r[4], "sampled_to": r[5],
+                    "sens": {str(int(thr)): pct(c.execute("select sum(vol_h24 >= ?) from chain_pool where label='month'", (thr,)).fetchone()[0] or 0, n) for thr in SENS_VOL}}
+            reads = [{"taken_at": ta, "listed": li, "listed_trading_n": tr, "listed_trading": pct(tr, li),
+                      "times": round((100.0 * tr / li) / pool["trading"], 1) if pool["trading"] else None}
+                     for ta, li, tr in c.execute("""select taken_at, listed, trading from probes
+                                                   where dex='pump-fun' and age_h=720 and listed >= ? order by taken_at""", (MIN_N,))]
+            xs = sorted(x["times"] for x in reads if x["times"] is not None)
+            med = (xs[len(xs) // 2] if len(xs) % 2 else round((xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2, 1)) if xs else None
+            ls = sorted(x["listed_trading"] for x in reads)
+            lmed = (ls[len(ls) // 2] if len(ls) % 2 else round((ls[len(ls) // 2 - 1] + ls[len(ls) // 2]) / 2, 2)) if ls else None
+            listing_gap = {"pool": pool, "readings": reads, "n_readings": len(reads),
+                           "listed_median": lmed, "listed_min": ls[0] if ls else None, "listed_max": ls[-1] if ls else None,
+                           "times_median": med, "times_min": xs[0] if xs else None, "times_max": xs[-1] if xs else None,
+                           "times_vs_ci": [round(lmed / pool["ci"][1], 1), round(lmed / pool["ci"][0], 1) if pool["ci"][0] else None] if lmed and pool["ci"][1] else None}
+    except sqlite3.OperationalError:
+        pass
     coverage = None
     try:
         # Share of on-chain pump.fun launches that ever reached our registry (launches inside the tracked window only).
@@ -408,7 +435,7 @@ def main():
            "definitions": {"vol_min_usd": VOL_MIN, "sens_vol_usd": SENS_VOL, "liq_min_usd": LIQ_MIN, "max_first_age_h": MAX_FIRST_AGE,
                            "min_n": MIN_N, "checkpoints_h": CHECKS},
            "tokens_tracked": len(launches), "api_calls_logged": calls,
-           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing, "registry_coverage": coverage}
+           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing, "listing_gap": listing_gap, "registry_coverage": coverage}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as fh:

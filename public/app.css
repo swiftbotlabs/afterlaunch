@@ -210,3 +210,6 @@ form.find input::placeholder { color: var(--ink-3); }
 .ssr-finds li{margin:0 0 8px;line-height:1.5}
 .metric-switch .sw-lbl{font-size:13px;color:var(--ink-3);padding:0 6px 0 8px;align-self:center;white-space:nowrap}
 .chart-controls{flex-wrap:wrap;gap:8px}
+/* launchpads with too few launches to compare */
+.life tr.few td { color: var(--ink-3); opacity: .6; }
+.life tr.few-head td { font: 13px/1.4 var(--sans); color: var(--ink-3); text-align: left; white-space: normal; padding-top: 16px; border-bottom: 1px solid var(--grid); }

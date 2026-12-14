@@ -9,7 +9,9 @@ const PALETTE = ["#2F55D4", "#D2542F", "#0F7B6C", "#8A4FC4", "#C98A00", "#2B8BB8
 const PALETTE_DARK = ["#7D9BFF", "#FF8A66", "#45C2A8", "#C59BFF", "#F0BE4A", "#6CC4EE", "#F07DB6", "#A9CF5E"];
 const METRICS = { trading: "Still trading", liquid: "$10k+ liquidity", grad: "Graduated" };
 const EXAMPLE_TOKENS = [];
-const ENTRY = { when: "11 Dec 2026, 06:23 UTC", day: "11 Dec", listed: "8.33%", onchain: "0.47%", ci: "0.20–1.08%", n: "1,075", times: "18 times" };
+// The listing-gap figure quoted in the entry, README and on the site, frozen on 14 Dec so all of them match.
+// Listed: median of every 6-hourly megafilter reading of month-old pump.fun pools, 8 to 14 Dec. On chain: one pooled sample.
+const ENTRY = {"day": "14 Dec", "span": "8–14 Dec", "readings": "25", "listed": "12.2%", "listedRange": "1.5–23.4%", "listedN": "185 to 325", "onchain": "0.28%", "ci": "0.20–0.39%", "n": "11,979", "k": "33", "ages": "27 to 33 days", "times": "about 44 times", "timesRange": "5.3 to 84 times"};
 let STATS = null;
 let COHORT = null;
 let state = { metric: "trading", shown: null, log: true, vmin: 50 };
@@ -59,9 +61,9 @@ const fmtDay = (iso) => fmtDate(iso);
 // Why the 7-day and later checkpoints can be empty: a token reaches a checkpoint only once it is that old.
 function lateNote(S) {
   const since = new Date(S.tracking_since), full = (h) => new Date(since.getTime() + h * 3600e3);
-  const next = [168, 336, 720].find((h) => full(h) > new Date());
-  if (!next) return "";
-  return `The registry started on ${fmtDate(S.tracking_since)}, so no tracked token is ${TWORD[next]} old yet: that column fills in from ${fmtDate(full(next).toISOString())}. Until then, pump.fun's longer-run figures come from the on-chain sample of launches 3 to 60 days old (below), and other launchpads show "not yet".`;
+  const next = [168, 336, 720].filter((h) => full(h) > new Date() && !S.launchpads.some((l) => l.curve.some((c) => c.t === h)));
+  if (!next.length) return "";
+  return `The registry started on ${fmtDate(S.tracking_since)}, so no tracked token is ${TWORD[next[0]]} old yet: ${next.map((h) => `the ${TLABEL[h]} point fills in from ${fmtDate(full(h).toISOString())}`).join(", ")}. Until then only pump.fun has figures past that age, from the on-chain sample of launches 3 to 60 days old (below). The other launchpads' curves stop earlier on purpose: only pump.fun launches can be listed from one create-only account, so they wait for the registry.`;
 }
 const CG_LINK = `<a class="cg" href="https://www.coingecko.com/en/api?utm_source=afterlaunch&utm_medium=referral" target="_blank" rel="noopener"><img src="/coingecko.svg" alt="" width="16" height="16">Data by CoinGecko API</a>`;
 const src = (extra) => `<div class="src">${CG_LINK}<span>${extra || ""}</span></div>`;
@@ -171,7 +173,9 @@ function bindCohort(c) {
 const lpById = (id) => STATS?.launchpads.find((l) => l.id === id);
 const point = (lp, t) => lp?.curve.find((c) => c.t === t);
 const lpColorIndex = (id) => Math.max(0, STATS.launchpads.findIndex((l) => l.id === id));
-const withCurve = () => STATS.launchpads.filter((l) => l.curve.length >= 2);
+// Launchpads with fewer than min_n launches in the last 24 hours are too small to compare: greyed in the table, left out of the chart.
+const SMALL = (l) => l.launched_24h < (STATS.definitions?.min_n || 30);
+const withCurve = () => STATS.launchpads.filter((l) => l.curve.length >= 2 && !SMALL(l));
 
 /* ---------- chart ---------- */
 function chartWidth() {
@@ -339,7 +343,7 @@ function headline() {
   let s = `<p class="lede">In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
   if (d1) s += ` One day after launch, <b>${fmtPct(d1.pct)}</b> were still trading.`;
   else if (h6) s += ` Six hours after launch, <b>${fmtPct(h6.pct)}</b> were still trading.`;
-  if ((STATS.listing_view || []).length) s += ` A month on (reading of ${ENTRY.day}), ${ENTRY.onchain} of pump.fun launches still traded, ${ENTRY.times} fewer than market listings suggested (${ENTRY.listed}).`;
+  if ((STATS.listing_view || []).length) s += ` A month on, ${ENTRY.onchain} of ${ENTRY.n} pump.fun launches found on Solana still trade, against a median ${ENTRY.listed} of the month-old pools market listings still show: ${ENTRY.times} fewer (${ENTRY.timesRange} across ${ENTRY.readings} readings, ${ENTRY.span}).`;
   return s + "</p>";
 }
 
@@ -348,10 +352,13 @@ function renderHome() {
   if (!state.shown) state.shown = new Set(lps.slice(0, 5).map((l) => l.id));
   const legend = lps.map((l) => `<button type="button" data-lp="${esc(l.id)}" aria-pressed="${state.shown.has(l.id)}"><i style="background:${colorFor(lpColorIndex(l.id))}"></i>${esc(l.name)}</button>`).join("");
   const switcher = Object.entries(METRICS).map(([k, v]) => `<button type="button" data-metric="${k}" aria-pressed="${state.metric === k}">${v}</button>`).join("");
-  const rows = STATS.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length).map((l) => {
+  const listed = STATS.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length);
+  const nSmall = listed.filter(SMALL).length;
+  const rows = [...listed.filter((l) => !SMALL(l)), ...listed.filter(SMALL)].map((l, i) => {
     const p24 = point(l, 24), p168 = point(l, 168), p6 = point(l, 6);
     const lastGrad = [...l.curve].reverse().find((c) => c.grad != null);
-    return `<tr><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td>
+    const head = SMALL(l) && i === listed.length - nSmall ? `<tr class="few-head"><td colspan="9">Fewer than ${STATS.definitions?.min_n || 30} launches in the last 24 hours: too few to compare, so greyed here and left out of the chart</td></tr>` : "";
+    return `${head}<tr${SMALL(l) ? ' class="few"' : ""}><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td>
       <td>${fmtInt(l.launched_24h)}</td>
       <td>${fmtHalf(l.half_life)}</td>
       <td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td>
@@ -373,7 +380,7 @@ function renderHome() {
       <div class="metric-switch scale" role="group" aria-label="Vertical scale"><button type="button" data-scale="log" aria-pressed="${state.log}">Log</button><button type="button" data-scale="lin" aria-pressed="${!state.log}">Linear</button></div></div>
       <div id="chart">${lps.length ? curveChart(lps, state.metric, { label: "Share of tokens " + METRICS[state.metric].toLowerCase() + " by age, per launchpad" }) : `<p class="empty">The first checkpoints are still being collected. Curves appear six hours after tracking starts.</p>`}</div>
       <div class="legend" role="group" aria-label="Launchpads shown">${legend}</div>
-      <p class="chart-note">Shaded: 95% confidence interval (Kaplan-Meier, Greenwood). Ticks: tokens not yet old enough for that age, counted as censored, never as dead. Hollow dots: on-chain sample, with its 95% interval. Change "Trading means at least" to see the same curves at a stricter or looser line; the shape holds.</p>
+      <p class="chart-note">Shaded: 95% confidence interval (Kaplan-Meier, Greenwood). Ticks: tokens not yet old enough for that age, counted as censored, never as dead. Hollow dots: on-chain sample, with its 95% interval. Change "Trading means at least" to see the same curves at a stricter or looser line; the shape holds. Past 7 days only pump.fun has points, from the on-chain sample; the note under the life table says why.</p>
       ${src(`Updated ${fmtWhen(STATS.generated_at)}`)}
     </div>
   </section>
@@ -426,6 +433,25 @@ function copycatSection() {
   ${src("Names compared without case or spacing")}`;
 }
 
+// Every listing reading of month-old pump.fun pools (dots) against the pooled on-chain share (band at the bottom).
+function gapChart() {
+  const g = STATS.listing_gap;
+  if (!g || !g.readings?.length || !g.pool) return "";
+  const W = Math.max(300, Math.min(chartWidth(), 900)), H = 210, L = 40, R = 12, T = 12, B = 28;
+  const rs = g.readings, t0 = Date.parse(rs[0].taken_at), t1 = Math.max(t0 + 1, Date.parse(rs[rs.length - 1].taken_at));
+  const top = Math.max(5, Math.ceil(Math.max(...rs.map((r) => r.listed_trading)) / 5) * 5);
+  const x = (iso) => L + ((Date.parse(iso) - t0) / (t1 - t0)) * (W - L - R), y = (v) => T + (1 - v / top) * (H - T - B);
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Listed share of month-old pump.fun pools still trading, per reading, against the share of all launches found on Solana">`;
+  for (let v = 0; v <= top; v += top > 20 ? 10 : 5) s += `<line class="gridl" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
+  const days = [...new Set(rs.map((r) => r.taken_at.slice(0, 10)))];
+  days.forEach((d) => { const xx = x(d + "T12:00:00Z"); if (xx > L && xx < W - R) s += `<text x="${xx}" y="${H - 8}" text-anchor="middle">${fmtDate(d + "T12:00:00Z")}</text>`; });
+  const ci = g.pool.ci;
+  s += `<rect x="${L}" width="${W - L - R}" y="${y(ci[1])}" height="${Math.max(1.5, y(ci[0]) - y(ci[1]))}" style="fill:var(--line);opacity:.35"/><line x1="${L}" x2="${W - R}" y1="${y(g.pool.trading)}" y2="${y(g.pool.trading)}" style="stroke:var(--line);stroke-width:2"/>`;
+  s += rs.map((r) => `<circle cx="${x(r.taken_at)}" cy="${y(r.listed_trading)}" r="4.5" style="fill:var(--ink-3)"><title>${fmtWhen(r.taken_at)}: ${fmtPct(r.listed_trading)} of ${fmtInt(r.listed)} listed pools still traded (${r.times != null ? timesWord(r.times) : "–"} the on-chain share)</title></circle>`).join("");
+  s += `<text x="${L + 8}" y="${y(g.pool.trading) - 7}" text-anchor="start" style="fill:var(--line)">every launch found on Solana: ${fmtPct(g.pool.trading)} of ${fmtInt(g.pool.n)}</text></svg>`;
+  return `<div class="chart-wrap">${s}<p class="chart-note">Grey dots: each 6-hourly reading of the pools a listing still shows (${fmtInt(g.n_readings)} so far, median ${g.listed_median.toFixed(1)}%; the figures above are frozen at the first 25). Blue line and band: the pooled on-chain share and its 95% interval. Hover or tap a dot for its date and count.</p>${src("Listed pools: CoinGecko API megafilter. Launches: Solana mainnet")}</div>`;
+}
+
 function biasSection() {
   const lv = (STATS.listing_view || []).filter((x) => x.true_trading != null && !x.capped && x.listed >= 30);
   if (!lv.length) return "";
@@ -436,7 +462,9 @@ function biasSection() {
     <td style="text-align:left;width:38%"><span class="hbar list" style="width:${(100 * x.listed_trading) / max}%"></span>${fmtPct(x.listed_trading)}<span class="n">of ${fmtInt(x.listed)} pools still listed</span></td>
     <td style="text-align:left;width:38%"><span class="hbar true" style="width:${Math.max(1, (100 * x.true_trading) / max)}%"></span>${fmtPct(x.true_trading)}<span class="n">of ${fmtInt(x.true_n)} launches</span></td></tr>`).join("");
   return `<h2>Why other survival numbers look better</h2>
-  <p class="lede" style="font-size:19px">Count only the pools a listing still shows, and ${ENTRY.listed} of month-old pump.fun tokens seemed to trade on ${ENTRY.day}. Count every launch found on Solana, and it was ${ENTRY.onchain}: ${ENTRY.times} lower.</p>
+  <p class="lede" style="font-size:19px">Count only the pools a market listing still shows, and a median ${ENTRY.listed} of month-old pump.fun tokens seem to trade. Count every launch found on Solana, and it is ${ENTRY.onchain}: ${ENTRY.times} lower, and ${ENTRY.timesRange} across ${ENTRY.readings} readings (${ENTRY.span}).</p>
+  ${gapChart()}
+  <p class="small"><b>Where each number comes from.</b> Listed: every 6 hours, Afterlaunch asks the CoinGecko API's megafilter for every pump.fun pool it still lists among launches from 30 days earlier (a 24-hour band of launch times), then counts the share with $50 or more of volume in the last 24 hours; each reading covers ${ENTRY.listedN} listed pools. On Solana: ${ENTRY.n} pump.fun launches aged ${ENTRY.ages}, found from their launch transactions at random moments spread across those days and read through the CoinGecko API on ${ENTRY.day}; ${ENTRY.k} of them still trade (95% interval ${ENTRY.ci}). The pooled sample is kept, never redrawn, and its size is what pins the bottom of the gap.</p>
   <p class="pin"><b>Latest hourly reading (${fmtWhen(m.taken_at)}):</b> ${fmtPct(m.listed_trading)} of listed ${({ 168: "week", 336: "two-week", 504: "three-week", 720: "month", 1080: "45-day", 1440: "two-month" })[m.t] || Math.round(m.t / 24) + "-day"}-old pools against ${fmtPct(m.true_trading)} of ${fmtInt(m.true_n)} launches${ratio && ratio >= 1.5 ? ` (${timesWord(ratio)})` : ""}. The listed share moves as the sampled launch day slides forward; every daily on-chain sample has stayed under 1%. The figure we quote is fixed at the ${ENTRY.when} reading (${ENTRY.n} launches, 95% interval ${ENTRY.ci}) so it matches our write-ups.</p>
   <p class="small">Market listings stop showing a pool a few days after it goes quiet, so any study built on them (including one on CoinGecko's megafilter) counts only the survivors and overstates survival. Afterlaunch takes its denominator from Solana itself: the launch transactions. Readings from ${fmtWhen(m.taken_at)}.${churn(m)}</p>
   <div class="scroll"><table class="life"><thead><tr><th>Age</th><th style="text-align:left">Counting listed pools</th><th style="text-align:left">Counting every launch</th></tr></thead><tbody>${bars}</tbody></table></div>
@@ -700,6 +728,7 @@ function renderMethod() {
   <p><b>How sensitive is "dead"?</b> A token counts as trading when it did at least $50 of volume in the window. The toggle above the chart redraws every curve at $10, $250 and $1,000. On pump.fun the share still trading after an hour moves from 18.8% at $10 to 4.1% at $1,000, and after 3 days from 0.83% to 0.16%: the level moves, the steep early fall does not. At every line, fewer than 1 in 50 pump.fun tokens still trades after a day. Launchpads in the middle of the table swap places at the stricter lines, so compare them at the line you care about.</p>
   <h3>What keeps the numbers honest</h3>
   <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Afterlaunch counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
+  <p id="listing-gap"><b>The listing gap, measured</b>: to show how far a listings-only study is off, Afterlaunch reads what one would see. Every 6 hours it asks the megafilter for every pump.fun pool still listed among launches from 30 days earlier (a 24-hour band of launch times) and counts the share that traded $50 or more in the last 24 hours. Against it stands one pooled on-chain sample: ${ENTRY.n} pump.fun launches aged ${ENTRY.ages}, found from their launch transactions at random moments spread evenly across those days and read through the CoinGecko API on ${ENTRY.day}, with the same $50 line. ${ENTRY.k} of them still trade: ${ENTRY.onchain} (95% interval ${ENTRY.ci}). Each listing reading is divided by that share, so the gap is quoted as a median and a range (${ENTRY.times}, ${ENTRY.timesRange} across ${ENTRY.readings} readings, ${ENTRY.span}), never as one lucky reading. The listed share moves between readings because the day of launches being read slides forward and a few hundred listed pools heat up or cool down; every listing reading, even the lowest, sits above the top of the on-chain interval.</p>
   ${coverageNote()}
   <p>No rate is shown for fewer than ${d.min_n} tokens. Every table lists how many tokens it is built on.</p>
   <p>Tracking started on ${fmtWhen(STATS.tracking_since)}, with a backfill of the pools still listed at that time. The 14-day and 30-day checkpoints fill in as the cohorts age.</p>
@@ -766,8 +795,8 @@ function reportFindings() {
   if (lv && lv.true_trading > 0) {
     const r = lv.listed_trading / lv.true_trading;
     const lvci = (STATS.chain_pumpfun || []).find((c) => c.t === lv.t)?.ci;
-    F.push({ id: "listings", title: `Market listings made month-old tokens look ${ENTRY.times} healthier than they were (reading of ${ENTRY.day}).`,
-      body: `Listings stop showing a pool a few days after it goes quiet. On ${ENTRY.day}: ${ENTRY.listed} listed against ${ENTRY.onchain} of ${ENTRY.n} launches. In the latest hourly reading, count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}${lvci ? `; even the top of its 95% interval is ${fmtPct(lvci[1])}` : ""}. Reading of ${fmtWhen(lv.taken_at)}.${churn(lv).replace(/ The on-chain share is measured.*$/, "")}`,
+    F.push({ id: "listings", title: `Market listings make month-old tokens look ${ENTRY.times} healthier than they are.`,
+      body: `Listings stop showing a pool a few days after it goes quiet. Across ${ENTRY.readings} readings (${ENTRY.span}), a median ${ENTRY.listed} of listed month-old pump.fun pools still traded; of ${ENTRY.n} launches found on Solana, aged ${ENTRY.ages}, ${ENTRY.onchain} do (95% ${ENTRY.ci}): ${ENTRY.timesRange} depending on the reading. In the latest reading, count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}${lvci ? `; even the top of its 95% interval is ${fmtPct(lvci[1])}` : ""}. Reading of ${fmtWhen(lv.taken_at)}.${churn(lv).replace(/ The on-chain share is measured.*$/, "")}`,
       viz: hbars([{ label: "Counting listed pools", v: lv.listed_trading, note: `of ${fmtInt(lv.listed)} pools`, col: "var(--dead)" },
         { label: "Counting every launch", v: lv.true_trading, note: `of ${fmtInt(lv.true_n)} launches`, col: "var(--line)" }]),
       src: "Listed pools: CoinGecko API megafilter. Launches: Solana mainnet" });

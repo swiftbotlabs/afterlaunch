@@ -1,6 +1,8 @@
 // Server-rendered first view of the home page, so the numbers and the first chart are in the HTML itself
 // (link previews, readers without JavaScript, slow phones). app.js replaces it with the interactive page.
 const CHECKS = [1, 6, 12, 24, 72, 168, 336, 720];
+// Frozen listing-gap figure, the same as public/app.js ENTRY (see the Method page, 'The listing gap, measured').
+const ENTRY = {"day": "14 Dec", "span": "8–14 Dec", "readings": "25", "listed": "12.2%", "listedRange": "1.5–23.4%", "listedN": "185 to 325", "onchain": "0.28%", "ci": "0.20–0.39%", "n": "11,979", "k": "33", "ages": "27 to 33 days", "times": "about 44 times", "timesRange": "5.3 to 84 times"};
 const TLABEL = { 0: "launch", 1: "1h", 6: "6h", 12: "12h", 24: "1 day", 72: "3 days", 168: "7 days", 336: "14 days", 504: "21 days", 720: "30 days", 1080: "45 days", 1440: "60 days" };
 const PALETTE = ["#2F55D4", "#D2542F", "#0F7B6C", "#8A4FC4", "#C98A00", "#2B8BB8", "#B0417B", "#5D7A1F"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -70,7 +72,8 @@ function chart(S, lps) {
 
 export function homeHTML(S) {
   const point = (lp, t) => lp?.curve.find((c) => c.t === t);
-  const lps = S.launchpads.filter((l) => l.curve.length >= 2);
+  const MIN = S.definitions?.min_n || 30, small = (l) => l.launched_24h < MIN;
+  const lps = S.launchpads.filter((l) => l.curve.length >= 2 && !small(l));
   const tot24 = S.launchpads.reduce((s, l) => s + l.launched_24h, 0);
   const pads = S.launchpads.filter((l) => l.launched_24h > 0).length;
   let n = 0, a = 0;
@@ -78,17 +81,20 @@ export function homeHTML(S) {
   let lede = `In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
   if (n >= 100) lede += ` One day after launch, <b>${fmtPct((100 * a) / n)}</b> were still trading.`;
   const lv = (S.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
-  if (lv) lede += ` A month on (reading of 11 Dec), 0.47% of pump.fun launches still traded, 18 times fewer than market listings suggested (8.33%).`;
+  if (lv) lede += ` A month on, ${ENTRY.onchain} of ${ENTRY.n} pump.fun launches found on Solana still trade, against a median ${ENTRY.listed} of the month-old pools market listings still show: ${ENTRY.times} fewer (${ENTRY.timesRange} across ${ENTRY.readings} readings, ${ENTRY.span}).`;
   const pf = S.launchpads.find((l) => l.id === "pump-fun");
   const finds = [];
   const h1 = point(pf, 1), h6 = point(pf, 6);
   if (h1) finds.push(`An hour after launch, ${fmtPct(100 - h1.trading, 0)} of pump.fun tokens have already stopped trading${h6 ? `; six hours in, about 1 in ${fmtInt(100 / h6.trading)} is still trading` : ""}.`);
   const es = pf?.early_signals;
   if (es && es[0].trading_1d && es[2].trading_1d) finds.push(`Tokens with 50 or more traders in their first hour were ${timesWord(es[2].trading_1d / es[0].trading_1d)} as likely to still trade a day later (${fmtPct(es[2].trading_1d)} against ${fmtPct(es[0].trading_1d)} for under 10 traders). It is a signal, not a guarantee: ${fmtPct(100 - es[2].trading_1d, 0)} of the busy tokens still stopped trading within a day.`);
-  if (lv && lv.true_trading > 0) finds.push(`On 11 Dec 2026 (06:23 UTC), 8.33% of listed month-old pump.fun pools still traded against 0.47% of 1,075 launches found on Solana: 18 times healthier in listings. In the latest hourly reading, counting only pools a market listing still shows, ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Counting every launch found on Solana, it is ${fmtPct(lv.true_trading)}.`);
-  const rows = S.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length).map((l) => {
+  if (lv && lv.true_trading > 0) finds.push(`Across ${ENTRY.readings} readings (${ENTRY.span}), a median ${ENTRY.listed} of listed month-old pump.fun pools still traded, against ${ENTRY.onchain} of ${ENTRY.n} launches found on Solana (95% ${ENTRY.ci}): listings look ${ENTRY.times} healthier, ${ENTRY.timesRange} depending on the reading. In the latest reading, counting only pools a market listing still shows, ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Counting every launch found on Solana, it is ${fmtPct(lv.true_trading)}.`);
+  const shown = S.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length);
+  const nSmall = shown.filter(small).length;
+  const rows = [...shown.filter((l) => !small(l)), ...shown.filter(small)].map((l, i) => {
     const p24 = point(l, 24), p168 = point(l, 168), p6 = point(l, 6);
-    return `<tr><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td><td>${fmtInt(l.launched_24h)}</td><td>${fmtHalf(l.half_life)}</td><td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td><td>${p24 ? fmtPct(p24.trading) : "–"}</td><td>${p168 ? fmtPct(p168.trading) : l.id === "pump-fun" && S.chain_pumpfun?.find((c) => c.t === 168) ? `${fmtPct(S.chain_pumpfun.find((c) => c.t === 168).trading)}<span class="n">on-chain sample</span>` : `<span title="Not measured yet: the registry started on ${fmtDay(S.tracking_since)}">not yet</span>`}</td></tr>`;
+    const head = small(l) && i === shown.length - nSmall ? `<tr class="few-head"><td colspan="6">Fewer than ${MIN} launches in the last 24 hours: too few to compare, so greyed here and left out of the chart</td></tr>` : "";
+    return `${head}<tr${small(l) ? ' class="few"' : ""}><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td><td>${fmtInt(l.launched_24h)}</td><td>${fmtHalf(l.half_life)}</td><td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td><td>${p24 ? fmtPct(p24.trading) : "–"}</td><td>${p168 ? fmtPct(p168.trading) : l.id === "pump-fun" && S.chain_pumpfun?.find((c) => c.t === 168) ? `${fmtPct(S.chain_pumpfun.find((c) => c.t === 168).trading)}<span class="n">on-chain sample</span>` : `<span title="Not measured yet: the registry started on ${fmtDay(S.tracking_since)}">not yet</span>`}</td></tr>`;
   }).join("");
   return `<section class="hero" data-ssr="1">
     <h1>Most new Solana tokens are gone within hours. Here is how long they last.</h1>
@@ -101,6 +107,6 @@ export function homeHTML(S) {
   ${finds.length ? `<h2>What the data shows today</h2><ul class="ssr-finds">${finds.map((f) => `<li>${f}</li>`).join("")}</ul><p class="small"><a href="#/report">Read the Afterlaunch Report</a></p>` : ""}
   <h2>The life table</h2>
   <div class="scroll"><table class="life"><thead><tr><th>Launchpad</th><th>Launched, 24h</th><th>Half-life</th><th class="hide-sm">Trading at 6h</th><th>at 1 day</th><th>at 7 days</th></tr></thead><tbody>${rows}</tbody></table></div>
-  <p class="small">The registry started on ${fmtDay(S.tracking_since)}; a token reaches a checkpoint only once it is that old, so the 7-day column fills in a week after that. pump.fun's longer-run figures come from an on-chain sample of launches 3 to 60 days old.</p>
+  <p class="small">The registry started on ${fmtDay(S.tracking_since)}; a token reaches a checkpoint only once it is that old, so each later point fills in once tokens are that old. Past that, only pump.fun has figures, from an on-chain sample of launches 3 to 60 days old: only pump.fun launches can be listed from one create-only account, so the other launchpads wait for the registry.</p>
   ${src(`${fmtInt(S.tokens_tracked)} tokens tracked`)}`;
 }

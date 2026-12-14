@@ -11,3 +11,4 @@ collector/run_chain.sh
 # live data: written hourly by the collector, never restored from git
 public/data/stats.json
 public/data/cohort.json
+collector/run_pool.sh
