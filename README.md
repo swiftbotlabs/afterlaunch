@@ -1,16 +1,29 @@
 # Afterlaunch
 
-**How long do new Solana tokens survive?** Afterlaunch follows every token launched on Solana's launchpads (pump.fun,
-LetsBonk, Raydium LaunchLab, Meteora DBC, Bags, Moonshot and more) and publishes live survival curves: how many are
-still trading, how many hold real liquidity and how many graduated at 1 hour, 6 hours, 12 hours, 1 day, 3 days and
-7 days after launch (14 and 30 days fill in as the registry ages). Past a week the view is pump.fun only, from a sample
-of launches read straight from Solana: only pump.fun launches can be listed from one create-only account.
+**For a trader about to buy a token that launched an hour or two ago.** Paste its address and Afterlaunch shows, in a
+few seconds, its age and launchpad, whether it still trades, whether its creator can still mint more or freeze your
+tokens (read straight from Solana), and how tokens like it have done: the base rate, not a forecast.
+
+Behind the check, Afterlaunch follows every token launched on Solana's launchpads (pump.fun, LetsBonk, Raydium
+LaunchLab, Meteora DBC, Bags, Moonshot and more) and publishes live survival curves: how many are still trading, how
+many hold real liquidity and how many graduated at 1 hour, 6 hours, 12 hours, 1 day, 3 days and 7 days after launch
+(14 and 30 days fill in as the registry ages). Past a week the view is pump.fun only, from a sample of launches read
+straight from Solana: only pump.fun launches can be listed from one create-only account.
 
 Built for the Long Tail hackathon (CoinGecko API x Superteam), Analytics, Data & Media track. All code in this
 repository was written from 8 December 2026.
 
 Live: https://halflife.swiftbotlab.workers.dev
 Demo video: https://youtu.be/ZMRy88_Pt0Y
+
+**Run it in one command, no API key:**
+
+```bash
+git clone https://github.com/swiftbotlabs/afterlaunch && cd afterlaunch && npx wrangler dev   # http://localhost:8788
+```
+
+With no key and no collector, the Worker serves a dated snapshot of the live data (`public/demo/`) and one saved token
+check, marked as a demo. Put `COINGECKO_API_KEY=...` in `.dev.vars` for live token checks.
 
 ![Afterlaunch home: one hour of pump.fun launches, each dot a token](docs/home.png)
 
@@ -25,17 +38,17 @@ listing gap is the median of every reading from 8–14 Dec against one pooled on
 
 - **Most launches are over within the hour.** One hour after launch, 14.6% of pump.fun tokens still trade. Six hours
   in, about 1 in 43 does.
-- **Market listings overstate survival about 29 times, read like for like.** On 14 Dec 2026, for pump.fun tokens launched
-  28 to 32 days earlier (5 launch days), Afterlaunch read both sides within minutes, both through the CoinGecko API
+- **Market listings make month-old tokens look 10 to 52 times healthier, launch day by launch day.** On 14 Dec 2026,
+  for pump.fun tokens launched 28 to 32 days earlier (5 launch days), Afterlaunch read both sides within minutes, both through the CoinGecko API
   and both with the same line ($50 or more in 24 hours across all of a token's pools): 77 of 1,573 tokens that
   the megafilter still lists trade (4.9%); 18 of 10,841 launches from the same days found on Solana do
-  (0.17%, 95% interval 0.11–0.26%). Launch day by launch day the gap runs 10 to 52 times. Listings drop a pool a
+  (0.17%, 95% interval 0.11–0.26%): about 29 times pooled, 10 to 52 times launch day by launch day. Listings drop a pool a
   few days after it goes quiet, so any study built on them (CoinGecko's megafilter included) counts only survivors.
   Over a week of 6-hourly readings the listed share swung from 1.5% to 23.4% against a pooled on-chain 0.28% of 11,979
   launches (`#/data` has every reading).
-- **The first hour is the strongest early signal.** pump.fun tokens with 50 or more unique traders in their first hour
+- **The first hour sets the base rate.** pump.fun tokens with 50 or more unique traders in their first hour
   were about 32 times as likely to still trade a day later as tokens with fewer than 10 (11.0% against 0.35%). It is a
-  signal, not a guarantee: 89% of the busy tokens still stopped trading within a day.
+  base rate across thousands of tokens, not a trading signal: 89% of the busy tokens still stopped trading within a day.
 
 ## What "still trades" means
 
@@ -65,7 +78,7 @@ goes up.
   on-chain sample of 1,119 launches gives 0.63% (0.30-1.29).
 - **Registry audit.** Of 3,381 pump.fun launches found on chain in the tracked hours, 92.6% are in the registry, and
   426 of the 428 that traded.
-- **Tests.** `python3 -m unittest discover -s tests` (21) and `node --test tests/ssr.test.mjs tests/csv.test.mjs` (7). They include an
+- **Tests.** `python3 -m unittest discover -s tests` (21) and `node --test tests/ssr.test.mjs tests/csv.test.mjs tests/share.test.mjs` (13). They include an
   end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
   worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
 - **Second forward test (14 Dec 2026): passed.** Pre-registered on 11 Dec in `analysis/PREREG_forward2.md`
@@ -93,7 +106,9 @@ goes up.
 - **Look a month back.** An on-chain sample of pump.fun launches from 1 to 60 days ago, read straight from Solana,
   shows what is left of each cohort today.
 - **Check a token before you buy.** Paste a mint: launchpad, age, live trading, mint and freeze authority read from
-  the chain, holder concentration, and the survival odds of tokens like it.
+  the chain, holder concentration, and the base rate for tokens like it. "Share this check" gives a `/t/<mint>` link
+  whose preview card states the token's status and its launchpad's base rate; `/s/<launchpad>` does the same for a
+  launchpad's curve.
 - **Check a wallet.** Paste an address (or let your wallet app share it, no signing): which of its tokens are alive,
   thin or dead.
 - **Embed a chart.** `/embed.html?lp=pump-fun` is an iframe-ready chart that stays current.
@@ -158,7 +173,7 @@ python3 collector/aggregate.py               # writes public/data/stats.json
 
 # site + API (Cloudflare Worker)
 printf 'COINGECKO_API_KEY=%s\n' "$COINGECKO_API_KEY" > .dev.vars
-npx wrangler dev                              # http://localhost:8787
+npx wrangler dev                              # http://localhost:8788
 ```
 
 To deploy: `npx wrangler secret put COINGECKO_API_KEY`, optionally `SOLANA_RPC_URL`, then `npx wrangler deploy`.
@@ -174,6 +189,7 @@ collector/chain_pool.py    pooled on-chain sample of month-old launches for the 
 collector/aggregate.py     definitions and the published numbers
 worker/src/index.js        Worker: /api/stats, /api/token/:mint, /api/wallet/:address, static site
 public/                    the site (no framework, no build step)
+public/demo/               dated snapshot served when there is no collector output or API key (wrangler dev)
 ```
 
 Not financial advice. Afterlaunch only reads public data and never asks anyone to sign anything.

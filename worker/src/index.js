@@ -190,7 +190,40 @@ async function getStats(env, request, key = "stats") {
     const s = await env.STATS.get(key);
     if (s) return new Response(s, { headers: { "content-type": "application/json", "cache-control": "public, max-age=120" } });
   }
-  return env.ASSETS.fetch(new Request(new URL(`/data/${key}.json`, request.url)));
+  const live = await env.ASSETS.fetch(new Request(new URL(`/data/${key}.json`, request.url)));
+  if (live.ok) return live;
+  // A fresh clone has no collector output: serve the dated demo snapshot that ships in public/demo.
+  return env.ASSETS.fetch(new Request(new URL(`/demo/${key}.json`, request.url)));
+}
+
+const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ageWords = (h) => (h == null ? null : h < 1 ? `${Math.max(1, Math.round(h * 60))} minutes` : h < 48 ? `${Math.round(h)} hours` : `${Math.round(h / 24)} days`);
+const pctWords = (p) => (p == null ? null : p < 1 ? p.toFixed(2) + "%" : p < 10 ? p.toFixed(1) + "%" : Math.round(p) + "%");
+
+// Share link for one token check: /t/<mint> answers with a preview card (this token's status, its launchpad's base rate
+// and that launchpad's card image), then sends people on to the interactive check at /#/token/<mint>.
+async function shareToken(env, request, url, mint) {
+  let title = "Check a Solana token before you buy it", desc = "Its age, whether it still trades, its mint and freeze authority, and the base rate for tokens like it.", img = "/og.png";
+  try {
+    const t = env.COINGECKO_API_KEY ? await tokenReport(env, mint) : null;
+    const S = await (await getStats(env, request)).json();
+    if (t) {
+      const name = (t.symbol || t.name || "This token").slice(0, 40);
+      const lp = t.launchpad && S.launchpads?.find((l) => l.id === t.launchpad);
+      const trading = (t.activity?.vol_h24 || 0) >= (S.definitions?.vol_min_usd || 50);
+      title = `${name}: ${trading ? "still trading" : "stopped trading"}${t.age_h != null ? `, ${ageWords(t.age_h)} old` : ""}${lp ? ` on ${lp.name}` : ""}`;
+      const d1 = lp?.curve?.find((c) => c.t === 24);
+      desc = lp && d1 ? `Base rate: of ${lp.name} tokens followed, ${pctWords(d1.trading)} were still trading a day after launch (${d1.n.toLocaleString("en-US")} tokens). A base rate, not a forecast or a trading signal.` : desc;
+      if (lp) img = `/og/check-${lp.id}.png`;
+    }
+  } catch (e) { /* the generic card still works */ }
+  const target = `/#/token/${mint}`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escHtml(title)}: Afterlaunch</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta property="og:title" content="${escHtml(title)}"><meta property="og:description" content="${escHtml(desc)}">
+<meta property="og:image" content="${url.origin}${img}"><meta property="og:url" content="${url.origin}/t/${mint}"><meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="refresh" content="0;url=${target}"></head><body><p>${escHtml(title)}.</p><p>${escHtml(desc)}</p><p><a href="${target}">Open the full check on Afterlaunch</a></p></body></html>`;
+  return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
 }
 
 const LOADING = '<main id="main" tabindex="-1"><p class="loading">Loading the latest survival data…</p></main>';
@@ -249,6 +282,19 @@ export default {
 <meta http-equiv="refresh" content="0;url=/#/lp/${id}"></head><body><a href="/#/lp/${id}">Open Afterlaunch</a></body></html>`;
       return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
     }
+    // the home page's token form without JavaScript: /t?q=<mint> -> /t/<mint>
+    if (p === "/t") {
+      const q = (url.searchParams.get("q") || "").trim();
+      return Response.redirect(`${url.origin}${B58.test(q) ? "/t/" + q : "/#/check"}`, 302);
+    }
+    const tk = p.match(/^\/t\/([1-9A-HJ-NP-Za-km-z]{32,44})$/);
+    if (tk && request.method === "GET") {
+      const cache = caches.default, hit = await cache.match(request);
+      if (hit) return hit;
+      const res = await shareToken(env, request, url, tk[1]);
+      ctx.waitUntil(cache.put(request, res.clone()));
+      return res;
+    }
     if ((p === "/" || p === "/index.html") && request.method === "GET") return renderIndex(request, env);
     if (!p.startsWith("/api/")) return env.ASSETS.fetch(request);
     if (request.method !== "GET") return json({ error: "Only GET is supported." }, 405);
@@ -272,6 +318,8 @@ export default {
       } else if (p.startsWith("/api/token/")) {
         const mint = decodeURIComponent(p.slice(11));
         if (!B58.test(mint)) return json({ error: "That is not a Solana token address." }, 400);
+        // No API key (a fresh clone running wrangler dev): one saved reading, marked as a demo.
+        if (!env.COINGECKO_API_KEY) return env.ASSETS.fetch(new Request(new URL("/demo/token.json", request.url)));
         const r = await tokenReport(env, mint);
         res = r ? json(r, 200, 60) : json({ error: "No market data for this token yet. New tokens appear within a few minutes of their first trade." }, 404, 30);
       } else if (p.startsWith("/api/wallet/")) {

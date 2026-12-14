@@ -343,11 +343,44 @@ function headline() {
     return n >= 100 ? { pct: (100 * a) / n, n } : null;
   };
   const d1 = agg(24, "trading"), h6 = agg(6, "trading");
-  let s = `<p class="lede">In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
-  if (d1) s += ` One day after launch, <b>${fmtPct(d1.pct)}</b> were still trading.`;
-  else if (h6) s += ` Six hours after launch, <b>${fmtPct(h6.pct)}</b> were still trading.`;
-  if ((STATS.listing_view || []).length) s += ` A month on, read the same day with the same $50 line, market listings show ${MATCH.listed} of pump.fun tokens still trading; counting every launch from those days found on Solana, it is ${MATCH.onchain} of ${MATCH.n}: ${MATCH.times} fewer (${MATCH.range} across ${MATCH.bands} launch days, ${MATCH.day}).`;
-  return s + "</p>";
+  let s = "";
+  if ((STATS.listing_view || []).length || (STATS.matched || []).length) s += `<p class="lede">Market listings make month-old pump.fun tokens look <b>${MATCH.range} healthier</b> than they are. Read the same day with the same $50 line (${MATCH.bands} launch days, ${MATCH.day}), ${MATCH.listed} of listed tokens still trade; of every launch from those days found on Solana, <b>${MATCH.onchain}</b> do (${MATCH.k} of ${MATCH.n}, 95% interval ${MATCH.ci}).</p>`;
+  s += `<p class="lede lede-2">${d1 ? `One day after launch, <b>${fmtPct(d1.pct)}</b> of new tokens are still trading` : h6 ? `Six hours after launch, <b>${fmtPct(h6.pct)}</b> of new tokens are still trading` : "New tokens stop trading fast"}: ${fmtInt(tot24)} launched on ${pads} Solana launchpads in the last 24 hours.</p>`;
+  return s;
+}
+
+// Day by day: every 6-hourly listing reading of month-old pump.fun pools, grouped by day, against every launch found on
+// Solana; plus the same-day matched gap on the days it was read. Shows the spread, not one number.
+function seriesBlock() {
+  const g = STATS.listing_gap;
+  if (!g?.readings?.length || !g.pool) return "";
+  const days = new Map();
+  for (const r of g.readings) { const d = r.taken_at.slice(0, 10); if (!days.has(d)) days.set(d, []); days.get(d).push(r); }
+  const mByDay = new Map();
+  for (const m of STATS.matched || []) { const d = m.read_to.slice(0, 10); if (!mByDay.has(d)) mByDay.set(d, []); mByDay.get(d).push(m); }
+  const med = (a) => { const b = [...a].sort((x, y) => x - y), k = b.length >> 1; return b.length % 2 ? b[k] : (b[k - 1] + b[k]) / 2; };
+  const dayX = g.pool.trading > 0 ? [...days.values()].map((rs) => med(rs.map((r) => r.listed_trading)) / g.pool.trading) : [];
+  const rows = [...days.entries()].map(([d, rs]) => {
+    const v = rs.map((r) => r.listed_trading), lo = Math.min(...v), hi = Math.max(...v), m = med(v);
+    const mt = (mByDay.get(d) || []).filter((x) => x.times != null), mts = mt.map((x) => x.times);
+    const xw = (r) => (r >= 10 ? Math.round(r) : r.toFixed(1)) + "×";
+    return `<tr><td class="age">${fmtDate(d + "T12:00:00Z")}</td>
+      <td>${fmtPct(m)}<span class="n">${rs.length > 1 ? `${rs.length} readings, ${fmtPct(lo)}–${fmtPct(hi)}` : "1 reading"}</span></td>
+      <td>${g.pool.trading > 0 ? xw(m / g.pool.trading) : "–"}${mts.length ? `<span class="n">same-day matched: ${xw(Math.min(...mts))}${mts.length > 1 ? `–${xw(Math.max(...mts))}` : ""} (${mt.length} launch day${mt.length > 1 ? "s" : ""})</span>` : ""}</td></tr>`;
+  }).join("");
+  return `<h3 class="series-h">Day by day</h3>
+  <div class="scroll"><table class="life series"><thead><tr><th>Read on</th><th>Listed month-old tokens still trading</th><th>Times the share of every launch (${fmtPct(g.pool.trading)})</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <p class="small">Day by day, the listed share ran ${dayX.length ? `${timesWord(Math.min(...dayX))} to ${timesWord(Math.max(...dayX))}` : "many times"} the share of every launch. It swings with the launch day being read (${ENTRY.listedRange} across the first ${ENTRY.readings} readings), but it never comes near the share of every launch: ${ENTRY.onchain} of ${ENTRY.n} pump.fun launches aged ${ENTRY.ages} found on Solana (95% ${ENTRY.ci}). <a href="#/method">How each side is counted</a> · <a href="/api/listing.csv" download>listing.csv</a> · <a href="/api/matched.csv" download>matched.csv</a></p>`;
+}
+
+// Survivors shown by name: plain-ASCII symbols only (look-alike tickers such as a Cyrillic "USDC" are left out) and no slurs.
+const SHOWABLE = (t) => /^[\x20-\x7E]{1,20}$/.test(t.symbol || "") && !/n[i1!]gg|f[a@]gg|retard|kike|rape|hitler|nazi/i.test(`${t.symbol} ${t.name}`);
+function survivorList() { return (STATS.survivors || []).filter(SHOWABLE); }
+
+// One real token to try the check on: a pump.fun token from our cohorts that is still trading days later.
+function tryLink() {
+  const t = survivorList().find((x) => x.dex === "pump-fun") || survivorList()[0];
+  return t ? ` Try it on <a href="#/token/${esc(t.token)}">${esc(t.symbol)}</a>, a ${esc(lpById(t.dex)?.name || t.dex)} token that made it.` : "";
 }
 
 function renderHome() {
@@ -373,8 +406,15 @@ function renderHome() {
   }).join("");
   main.innerHTML = `
   <section class="hero">
-    <h1>Most new Solana tokens are gone within hours. Here is how long they last.</h1>
+    <p class="kicker">For a trader about to buy a token that launched an hour or two ago</p>
+    <h1>About to buy a two-hour-old pump.fun token? Check it first.</h1>
+    <p class="lede lede-2">Paste its address. In a few seconds you see its age and launchpad, whether it still trades, whether its creator can still mint more or freeze your tokens (read straight from Solana), and how tokens like it have done.</p>
+    ${findForm("token")}
+    <p class="small">Read-only: Afterlaunch never asks you to connect or sign.${tryLink()}</p>
+    <h2>What usually happens to tokens like it</h2>
     ${headline()}
+    ${seriesBlock()}
+    <p class="small muted">These are base rates across thousands of launches: how often tokens like it kept trading. They are not a forecast for any one token and not a trading signal.</p>
     ${cohortBlock(COHORT)}
     <h2>Launchpads compared</h2>
     <div class="chart-wrap">
@@ -388,7 +428,7 @@ function renderHome() {
     </div>
   </section>
   <h2>The life table</h2>
-  <p class="small">Share of each launchpad's tokens that were still trading at each age. Half-life is the age at which half of them had stopped. Tap a launchpad for its cohorts and what predicts survival.</p>
+  <p class="small">Share of each launchpad's tokens that were still trading at each age. Half-life is the age at which half of them had stopped. Tap a launchpad for its cohorts and what goes with survival.</p>
   <div class="scroll"><table class="life">
     <thead><tr><th>Launchpad</th><th>Launched, 24h</th><th>Half-life</th><th class="hide-sm">Trading at 6h</th><th>at 1 day</th><th>at 7 days</th><th class="hide-sm">$10k+ liquid at 1 day</th><th class="hide-sm">Graduated</th><th class="hide-sm"><span class="sr">Curve</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
@@ -399,9 +439,6 @@ function renderHome() {
   ${copycatSection()}
   <h2>This week in token survival</h2>
   ${weeklyNote() || `<p class="empty">The note is written once a day of checkpoints is in.</p>`}
-  <h2>Check a token</h2>
-  <p class="small">Paste any Solana token address. You get its launchpad, its age, whether it is still trading, its on-chain risks and the survival odds for tokens like it.</p>
-  ${findForm("token")}
   <h2>Tokens that made it</h2>
   ${survivors()}
   `;
@@ -485,7 +522,7 @@ function biasSection() {
   <p>The listing is also read every 6 hours. Its median, ${ENTRY.listed}, against one pooled on-chain sample of ${ENTRY.n} launches (${ENTRY.onchain}) gives ${ENTRY.times}, ${ENTRY.timesRange} across ${ENTRY.readings} readings (${ENTRY.span}). Read the same day, the gap is the one above.</p>
   ${gapChart()}
   <p class="small"><b>Where each number comes from.</b> Listed: every 6 hours, Afterlaunch asks the CoinGecko API's megafilter for every pump.fun pool it still lists among launches from 30 days earlier (a 24-hour band of launch times), then counts the share with $50 or more of volume in the last 24 hours; each reading covers ${ENTRY.listedN} listed pools. On Solana: ${ENTRY.n} pump.fun launches aged ${ENTRY.ages}, found from their launch transactions at random moments spread across those days and read through the CoinGecko API on ${ENTRY.day}; ${ENTRY.k} of them still trade (95% interval ${ENTRY.ci}). The pooled sample is kept, never redrawn, and its size is what pins the bottom of the gap.</p>
-  <p class="pin"><b>Latest hourly reading (${fmtWhen(m.taken_at)}):</b> ${fmtPct(m.listed_trading)} of listed ${({ 168: "week", 336: "two-week", 504: "three-week", 720: "month", 1080: "45-day", 1440: "two-month" })[m.t] || Math.round(m.t / 24) + "-day"}-old pools against ${fmtPct(m.true_trading)} of ${fmtInt(m.true_n)} launches${ratio && ratio >= 1.5 ? ` (${timesWord(ratio)})` : ""}. The listed share moves as the sampled launch day slides forward; every daily on-chain sample has stayed under 1%. The figure we quote is fixed at the ${ENTRY.when} reading (${ENTRY.n} launches, 95% interval ${ENTRY.ci}) so it matches our write-ups.</p>
+  <p class="pin"><b>Latest hourly reading (${fmtWhen(m.taken_at)}):</b> ${fmtPct(m.listed_trading)} of listed ${({ 168: "week", 336: "two-week", 504: "three-week", 720: "month", 1080: "45-day", 1440: "two-month" })[m.t] || Math.round(m.t / 24) + "-day"}-old pools against ${fmtPct(m.true_trading)} of ${fmtInt(m.true_n)} launches${ratio && ratio >= 1.5 ? ` (${timesWord(ratio)})` : ""}. The listed share moves as the sampled launch day slides forward; every daily on-chain sample has stayed under 1%. The figure we quote is fixed at the ${ENTRY.day} sample (${ENTRY.n} launches, 95% interval ${ENTRY.ci}) so it matches our write-ups.</p>
   <p class="small">Market listings stop showing a pool a few days after it goes quiet, so any study built on them (including one on CoinGecko's megafilter) counts only the survivors and overstates survival. Afterlaunch takes its denominator from Solana itself: the launch transactions. Readings from ${fmtWhen(m.taken_at)}.${churn(m)}</p>
   <div class="scroll"><table class="life"><thead><tr><th>Age</th><th style="text-align:left">Counting listed pools</th><th style="text-align:left">Counting every launch</th></tr></thead><tbody>${bars}</tbody></table></div>
   ${src("Listed pools: CoinGecko API megafilter. Launches: Solana mainnet")}`;
@@ -506,7 +543,7 @@ function longRunSection() {
 }
 
 function survivors() {
-  const s = STATS.survivors || [];
+  const s = survivorList();
   if (!s.length) return `<p class="empty">No token in our cohorts has reached three days with $10,000 of liquidity yet. The list fills in as the cohorts age.</p>`;
   return `<p class="small">Tokens from our tracked cohorts that still held at least $10,000 of liquidity at their last checkpoint (3 days or older).</p>
   <ul class="holdings">${s.slice(0, 12).map((t) => `<li><a href="#/token/${esc(t.token)}"><b>${esc(t.symbol || t.name || "Unnamed")}</b> ${esc(t.name && t.symbol !== t.name ? t.name : "")}</a><span class="st alive">${fmtUsd(t.reserve_usd)}</span>
@@ -533,18 +570,26 @@ function renderLaunchpad(id) {
   <h2>Life table</h2>
   <div class="scroll"><table class="life"><thead><tr><th>Age</th><th>Tokens observed</th><th>Still trading</th><th>$10k+ liquidity</th><th>Graduated</th></tr></thead><tbody>${rows || `<tr><td colspan="5">No checkpoint has enough tokens yet.</td></tr>`}</tbody></table></div>
   ${src("")}
-  <h2>What predicts survival</h2>
+  <h2>What goes with survival</h2>
   <p class="small">Tokens grouped by how many unique traders they had in their first hours, then followed.</p>
   ${prHtml}
   <h2>Launches per day</h2>
   <div class="scroll"><table class="life"><thead><tr><th>Day (UTC)</th><th>Tokens</th><th></th></tr></thead><tbody>${daysHtml}</tbody></table></div>
   <p class="small muted">The first and last days are partial: tracking started mid-day, and today is not over.</p>
   ${src("")}
-  <div class="share"><button class="btn ghost" type="button" data-share="${esc(id)}">Copy share link</button><a class="btn ghost" href="/embed.html?lp=${encodeURIComponent(id)}" target="_blank" rel="noopener">Embed this chart</a></div>`;
+  <div class="share"><button class="btn ghost" type="button" data-share="${esc(id)}">Share this curve</button><a class="btn ghost" href="/embed.html?lp=${encodeURIComponent(id)}" target="_blank" rel="noopener">Embed this chart</a></div>`;
   const sb = main.querySelector("[data-share]");
-  sb?.addEventListener("click", async () => { try { await navigator.clipboard.writeText(location.origin + "/s/" + id); sb.textContent = "Link copied"; } catch (e) { sb.textContent = location.origin + "/s/" + id; } });
+  sb?.addEventListener("click", () => shareLink(sb, location.origin + "/s/" + id, `How long ${lp.name} tokens last`));
   drawChart = lp.curve.length >= 2 ? () => curveChart([lp], "trading", { label: lp.name + " survival curve" }) : null;
   redraw();
+}
+
+// Native share sheet on phones, clipboard elsewhere; the link itself carries a preview card (/t/<mint>, /s/<launchpad>).
+async function shareLink(btn, url, title) {
+  try {
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) { await navigator.share({ title, url }); return; }
+    await navigator.clipboard.writeText(url); btn.textContent = "Link copied";
+  } catch (e) { if (e?.name !== "AbortError") btn.textContent = url; }
 }
 
 function findForm(kind, value = "") {
@@ -668,7 +713,8 @@ async function renderToken(mint) {
   const pools = t.pools.map((p) => `<tr><td>${esc(lpById(p.dex)?.name || p.dex)}</td><td>${fmtDate(p.created_at)}</td><td>${fmtUsd(p.reserve_usd)}</td><td>${fmtUsd(p.vol_h24)}</td></tr>`).join("");
   main.innerHTML = `
   <div class="tokhead">${t.image ? `<img src="${esc(t.image)}" alt="" loading="lazy">` : ""}<div><h1>${esc(t.symbol || t.name || "Unnamed token")}</h1><div class="mono">${esc(t.mint)}</div></div></div>
-  <div class="verdict ${cls}"><p class="big">${verdict}</p><p>${odds}</p></div>
+  ${t.demo ? `<p class="small demo-note">Demo mode: no CoinGecko API key is set, so this is a saved reading of ${esc(t.symbol || "one token")} from ${fmtWhen(t.demo.saved_at)}, whatever address you paste. Put COINGECKO_API_KEY in .dev.vars for live checks.</p>` : ""}
+  <div class="verdict ${cls}"><p class="big">${verdict}</p><p>${odds}</p><p class="small muted br-note">${br || t.launchpad ? "A base rate for tokens like this one, counted over thousands of launches. It is not a forecast for this token and not a trading signal." : ""}</p></div>
   <dl class="facts">
     <div><dt>Age</dt><dd>${fmtAge(t.age_h)}</dd></div>
     <div><dt>Volume, 24h</dt><dd>${fmtUsd(act.vol_h24)}</dd></div>
@@ -682,9 +728,11 @@ async function renderToken(mint) {
   <h2>Pools</h2>
   <div class="scroll"><table class="life"><thead><tr><th>Venue</th><th>Opened</th><th>Liquidity</th><th>Volume, 24h</th></tr></thead><tbody>${pools}</tbody></table></div>
   ${src("")}
-  <div class="share"><button class="btn ghost" type="button" data-copy>Copy link</button><a class="btn ghost" href="#/check">Check another token</a></div>`;
+  <div class="share"><button class="btn" type="button" data-copy>Share this check</button><a class="btn ghost" href="#/check">Check another token</a></div>
+  <p class="small muted">The shared link opens with a preview card: this token's status and the base rate for its launchpad.</p>`;
   const c = main.querySelector("[data-copy]");
-  c?.addEventListener("click", async () => { try { await navigator.clipboard.writeText(location.href); c.textContent = "Link copied"; } catch (e) { c.textContent = "Copy failed"; } });
+  const link = location.origin + "/t/" + t.mint;
+  c?.addEventListener("click", () => shareLink(c, link, `${t.symbol || t.name || "This token"}: ${trading ? "still trading" : "stopped trading"}, ${fmtAge(t.age_h)} old`));
 }
 
 function renderWallet() {
@@ -849,7 +897,7 @@ function reportFindings() {
   if (es && es[0].trading_1d != null && es[2].trading_1d) {
     const lo = es[0], hi = es[2], ratio = lo.trading_1d > 0 ? hi.trading_1d / lo.trading_1d : null;
     F.push({ id: "first-hour", title: `Tokens with 50 or more traders in their first hour were ${ratio ? timesWord(ratio) : "far more"} as likely to still trade a day later.`,
-      body: `Of pump.fun tokens with fewer than 10 traders in their first hour, ${fmtPct(lo.trading_1d)} were still trading a day after launch. With 50 or more, ${fmtPct(hi.trading_1d)} were.${lo.ci && hi.ci ? ` The 95% intervals (${fmtPct(lo.ci[0])} to ${fmtPct(lo.ci[1])}, and ${fmtPct(hi.ci[0])} to ${fmtPct(hi.ci[1])}) are far apart.` : ""} It is a signal, not a guarantee: ${fmtPct(100 - hi.trading_1d, 0)} of the busy tokens still stopped trading within a day.`,
+      body: `Of pump.fun tokens with fewer than 10 traders in their first hour, ${fmtPct(lo.trading_1d)} were still trading a day after launch. With 50 or more, ${fmtPct(hi.trading_1d)} were.${lo.ci && hi.ci ? ` The 95% intervals (${fmtPct(lo.ci[0])} to ${fmtPct(lo.ci[1])}, and ${fmtPct(hi.ci[0])} to ${fmtPct(hi.ci[1])}) are far apart.` : ""} It is a base rate, not a trading signal: ${fmtPct(100 - hi.trading_1d, 0)} of the busy tokens still stopped trading within a day.`,
       viz: hbars(es.map((x) => ({ label: `${x.bucket} traders`, v: x.trading_1d, note: `${fmtInt(x.n)} tokens`, col: "var(--line)" }))),
       src: "Unique traders in the first hour; still trading a day after launch" });
   }

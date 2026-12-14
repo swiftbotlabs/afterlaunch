@@ -18,3 +18,6 @@ run_worker_first = ["/api/*", "/", "/index.html"]
 [[kv_namespaces]]
 binding = "STATS"
 id = "19d02982454e45a8abda988429c3b3ff"
+
+[dev]
+port = 8788

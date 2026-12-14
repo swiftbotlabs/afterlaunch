@@ -5,7 +5,7 @@ import json, os, sys
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PUB = os.path.join(os.path.dirname(HERE), "public")
+PUB = os.environ.get("LT_PUB", os.path.join(os.path.dirname(HERE), "public"))
 STATS = os.environ.get("LT_OUT", os.path.join(PUB, "data", "stats.json"))
 F = os.path.join(HERE, "fonts")
 PAPER, INK, INK2, INK3, RULE, LINE = "#F3F5F1", "#17212B", "#4A5561", "#7A848E", "#D8DDD5", "#2F55D4"
@@ -97,6 +97,12 @@ def main():
         s = f"{lp['launched_24h']:,} launched in the last 24 hours." + (f" {pct(d1['trading'])} still trading after a day ({d1['n']:,} tokens followed)." if d1 else "")
         card(t, s, lp, os.path.join(PUB, "og", lid + ".png"), stamp)
         n += 1
+        # the preview card behind every shared token check (/t/<mint>) from this launchpad
+        if d1:
+            ct = f"Before you buy a new {lp['name']} token: {pct(d1['trading'])} still trade a day later."
+            cs = f"Base rate over {d1['n']:,} {lp['name']} tokens, not a forecast. Check any token's age, trading and mint and freeze authority."
+            card(ct, cs, lp, os.path.join(PUB, "og", "check-" + lid + ".png"), stamp)
+            n += 1
     print(f"og cards: {n}")
 
 if __name__ == "__main__":

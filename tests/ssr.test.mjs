@@ -18,9 +18,10 @@ const S = {
 
 test("numbers are in the HTML", () => {
   const h = homeHTML(S);
-  assert.match(h, /37,139 tokens/);
-  assert.match(h, /One day after launch, <b>1\.2%<\/b>/);
-  assert.match(h, /A month on, read the same day with the same \$50 line, market listings show 4\.9\% of pump\.fun tokens still trading; counting every launch from those days found on Solana, it is 0\.17\% of 10,841: about 29 times fewer/);
+  assert.match(h, /37,139 launched on 2 Solana launchpads/);
+  assert.match(h, /One day after launch, <b>1\.2%<\/b> of new tokens are still trading/);
+  assert.match(h, /Market listings make month-old pump\.fun tokens look <b>10 to 52 times healthier<\/b>/);
+  assert.match(h, /<b>0\.17%<\/b> do \(18 of 10,841, 95% interval 0\.11–0\.26%\)/);
   assert.match(h, /86% of pump\.fun tokens have already stopped trading/);
   assert.match(h, /about 1 in 43/);
   assert.match(h, /32 times as likely to still trade a day later \(11% against 0\.35%/);
@@ -44,5 +45,20 @@ test("names are escaped", () => {
 
 test("no listing claim without a listing reading", () => {
   const h = homeHTML({ ...S, listing_view: [] });
-  assert.ok(!/market listings suggest/.test(h));
+  assert.ok(!/market listings suggest/i.test(h));
+  assert.ok(!/healthier/.test(h));
+});
+
+test("names the user and puts the token check before any statistic", () => {
+  const h = homeHTML(S);
+  const user = h.indexOf("For a trader about to buy a token"), form = h.indexOf('<form class="find" action="/t"'), stat = h.indexOf("healthier");
+  assert.ok(user >= 0 && form > user && stat > form, "user, then the token form, then the numbers");
+  assert.match(h, /<input id="find-token" name="q"/);
+});
+
+test("first-hour figures are framed as a base rate, not a trading signal", () => {
+  const h = homeHTML(S);
+  assert.match(h, /It is a base rate, not a trading signal/);
+  assert.match(h, /not a forecast for any one token and not a trading signal/);
+  assert.ok(!/It is a signal, not a guarantee/.test(h));
 });

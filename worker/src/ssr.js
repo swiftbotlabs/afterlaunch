@@ -79,16 +79,20 @@ export function homeHTML(S) {
   const pads = S.launchpads.filter((l) => l.launched_24h > 0).length;
   let n = 0, a = 0;
   for (const l of S.launchpads) { const p = point(l, 24); if (p) { n += p.n; a += (p.trading * p.n) / 100; } }
-  let lede = `In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
-  if (n >= 100) lede += ` One day after launch, <b>${fmtPct((100 * a) / n)}</b> were still trading.`;
   const lv = (S.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
-  if (lv) lede += ` A month on, read the same day with the same $50 line, market listings show ${MATCH.listed} of pump.fun tokens still trading; counting every launch from those days found on Solana, it is ${MATCH.onchain} of ${MATCH.n}: ${MATCH.times} fewer (${MATCH.range} across ${MATCH.bands} launch days, ${MATCH.day}).`;
+  let lede = !(lv || S.matched?.length) ? "" : `<p class="lede">Market listings make month-old pump.fun tokens look <b>${MATCH.range} healthier</b> than they are. Read the same day with the same $50 line (${MATCH.bands} launch days, ${MATCH.day}), ${MATCH.listed} of listed tokens still trade; of every launch from those days found on Solana, <b>${MATCH.onchain}</b> do (${MATCH.k} of ${MATCH.n}, 95% interval ${MATCH.ci}).</p>`;
+  lede += `<p class="lede lede-2">${n >= 100 ? `One day after launch, <b>${fmtPct((100 * a) / n)}</b> of new tokens are still trading` : "New tokens stop trading fast"}: ${fmtInt(tot24)} launched on ${pads} Solana launchpads in the last 24 hours.</p>`;
+  const g = S.listing_gap;
+  if (g?.readings?.length && g.pool) {
+    const days = [...new Set(g.readings.map((r) => r.taken_at.slice(0, 10)))];
+    lede += `<p class="small">Day by day, ${fmtDay(days[0] + "T12:00:00Z")} to ${fmtDay(days[days.length - 1] + "T12:00:00Z")}: the listed share swung between ${fmtPct(g.listed_min)} and ${fmtPct(g.listed_max)} across ${g.readings.length} readings, against ${fmtPct(g.pool.trading)} of ${fmtInt(g.pool.n)} launches found on Solana (95% ${fmtPct(g.pool.ci[0])}–${fmtPct(g.pool.ci[1])}).</p>`;
+  }
   const pf = S.launchpads.find((l) => l.id === "pump-fun");
   const finds = [];
   const h1 = point(pf, 1), h6 = point(pf, 6);
   if (h1) finds.push(`An hour after launch, ${fmtPct(100 - h1.trading, 0)} of pump.fun tokens have already stopped trading${h6 ? `; six hours in, about 1 in ${fmtInt(100 / h6.trading)} is still trading` : ""}.`);
   const es = pf?.early_signals;
-  if (es && es[0].trading_1d && es[2].trading_1d) finds.push(`Tokens with 50 or more traders in their first hour were ${timesWord(es[2].trading_1d / es[0].trading_1d)} as likely to still trade a day later (${fmtPct(es[2].trading_1d)} against ${fmtPct(es[0].trading_1d)} for under 10 traders). It is a signal, not a guarantee: ${fmtPct(100 - es[2].trading_1d, 0)} of the busy tokens still stopped trading within a day.`);
+  if (es && es[0].trading_1d && es[2].trading_1d) finds.push(`Tokens with 50 or more traders in their first hour were ${timesWord(es[2].trading_1d / es[0].trading_1d)} as likely to still trade a day later (${fmtPct(es[2].trading_1d)} against ${fmtPct(es[0].trading_1d)} for under 10 traders). It is a base rate, not a trading signal: ${fmtPct(100 - es[2].trading_1d, 0)} of the busy tokens still stopped trading within a day.`);
   if (lv && lv.true_trading > 0) finds.push(`Read the same day with the same $50 line (${MATCH.day}), ${MATCH.listed} of listed month-old pump.fun tokens still traded against ${MATCH.onchain} of ${MATCH.n} launches from the same days found on Solana: ${MATCH.times}, ${MATCH.range} launch day by launch day. Across ${ENTRY.readings} readings (${ENTRY.span}), a median ${ENTRY.listed} of listed month-old pump.fun pools still traded, against ${ENTRY.onchain} of ${ENTRY.n} launches found on Solana (95% ${ENTRY.ci}): listings look ${ENTRY.times} healthier, ${ENTRY.timesRange} depending on the reading. In the latest reading, counting only pools a market listing still shows, ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Counting every launch found on Solana, it is ${fmtPct(lv.true_trading)}.`);
   const shown = S.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length);
   const nSmall = shown.filter(small).length;
@@ -98,8 +102,14 @@ export function homeHTML(S) {
     return `${head}<tr${small(l) ? ' class="few"' : ""}><td><a href="#/lp/${esc(l.id)}">${esc(l.name)}</a></td><td>${fmtInt(l.launched_24h)}</td><td>${fmtHalf(l.half_life)}</td><td class="hide-sm">${p6 ? fmtPct(p6.trading) : "–"}</td><td>${p24 ? fmtPct(p24.trading) : "–"}</td><td>${p168 ? fmtPct(p168.trading) : l.id === "pump-fun" && S.chain_pumpfun?.find((c) => c.t === 168) ? `${fmtPct(S.chain_pumpfun.find((c) => c.t === 168).trading)}<span class="n">on-chain sample</span>` : `<span title="Not measured yet: the registry started on ${fmtDay(S.tracking_since)}">not yet</span>`}</td></tr>`;
   }).join("");
   return `<section class="hero" data-ssr="1">
-    <h1>Most new Solana tokens are gone within hours. Here is how long they last.</h1>
-    <p class="lede">${lede}</p>
+    <p class="kicker">For a trader about to buy a token that launched an hour or two ago</p>
+    <h1>About to buy a two-hour-old pump.fun token? Check it first.</h1>
+    <p class="lede lede-2">Paste its address. In a few seconds you see its age and launchpad, whether it still trades, whether its creator can still mint more or freeze your tokens (read straight from Solana), and how tokens like it have done.</p>
+    <form class="find" action="/t" method="get"><label class="sr" for="find-token">Solana token address</label><input id="find-token" name="q" autocomplete="off" spellcheck="false" placeholder="Token address, e.g. 9AGp…bonk"><button class="btn" type="submit">Check token</button></form>
+    <p class="small">Read-only: Afterlaunch never asks you to connect or sign.</p>
+    <h2>What usually happens to tokens like it</h2>
+    ${lede}
+    <p class="small muted">These are base rates across thousands of launches: how often tokens like it kept trading. They are not a forecast for any one token and not a trading signal.</p>
     <h2>Launchpads compared</h2>
     <div class="chart-wrap"><div id="chart">${chart(S, lps.slice(0, 5))}</div>
     <p class="chart-note">Share of tokens still trading by age, log scale. Shaded: 95% confidence interval (Kaplan-Meier, Greenwood). Ticks: tokens not yet old enough for that age, counted as censored, never as dead. Hollow dots: on-chain sample of pump.fun launches, with its 95% interval.</p>
