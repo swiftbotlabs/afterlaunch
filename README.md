@@ -9,7 +9,7 @@ Built for the Long Tail hackathon (CoinGecko API x Superteam), Analytics, Data &
 repository was written from 8 December 2026.
 
 Live: https://halflife.swiftbotlab.workers.dev
-Demo video: https://youtu.be/h5d05MaYWSY
+Demo video: https://youtu.be/ZMRy88_Pt0Y
 
 ![Afterlaunch home: one hour of pump.fun launches, each dot a token](docs/home.png)
 
