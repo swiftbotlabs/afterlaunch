@@ -55,7 +55,7 @@ goes up.
 
 - **Forward test.** The first-hour finding was published on 9 Dec 18:50 UTC (0.18%, 2.4%, 14.4% for under 10, 10-49
   and 50+ traders). On the 20,555 pump.fun tokens launched after that, to 10 Dec 06:05 UTC, the order held and the gap
-  stayed above ten times: 0.52%, 2.38%, 11.44% (95% intervals 0.41-0.65, 2.00-2.82, 9.83-13.28). `analysis/forward_test.py`.
+  stayed above ten times: 0.52%, 2.38%, 11.44% (95% intervals 0.41-0.65, 2.00-2.82, 9.83-13.28; read 11 Dec). `analysis/forward_test.py`.
 - **Two independent methods agree.** At 3 days the registry's Kaplan-Meier curve gives 0.55% (0.50-0.61); a random
   on-chain sample of 1,119 launches gives 0.63% (0.30-1.29).
 - **Registry audit.** Of 3,381 pump.fun launches found on chain in the tracked hours, 92.6% are in the registry, and
@@ -63,7 +63,16 @@ goes up.
 - **Tests.** `python3 -m unittest discover -s tests` (19) and `node --test tests/ssr.test.mjs` (4). They include an
   end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
   worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
-- Second forward test, pre-registered before its data exists: `analysis/PREREG_forward2.md` (launches 10 Dec 06:06 to 13 Dec 12:00 UTC, run 14 Dec).
+- **Second forward test (14 Dec 2026): passed.** Pre-registered on 11 Dec in `analysis/PREREG_forward2.md`, before its
+  data existed: pump.fun launches from 10 Dec 06:06 to 13 Dec 12:00 UTC, three pass/fail predictions. Run on 14 Dec at
+  12:31 UTC on 137,593 tokens (every one with its 1-day reading), all three passed:
+  1. Order: under 10 < 10-49 < 50+ held: 0.31% (0.28-0.35), 2.21% (2.06-2.37), 11.27% (10.60-11.97). PASS.
+  2. Gap: the 50+ share is 36 times the under-10 share (more than ten times). PASS.
+  3. The 95% Wilson intervals of the 50+ and under-10 groups do not overlap. PASS.
+
+  Output: `analysis/forward2_result.json`. Shares at a day rise a little as tokens age, because a token that trades at a
+  later checkpoint counts as alive at a day (death is absorbing): re-read on 14 Dec, the first test's tokens give 0.71%,
+  3.03% and 14.04% (19.8 times), so the order and the gap still hold.
 - Sensitivity of "dead": every curve is also computed at $10, $250 and $1,000 of volume (toggle on the site). On pump.fun, 1 hour: 18.8% / 8.9% / 4.1%; 3 days: 0.83% / 0.32% / 0.16%. Levels move, the steep early fall does not: at every line fewer than 1 in 50 pump.fun tokens trades after a day. Mid-table launchpads swap places at the stricter lines.
 
 ## What you can do with it

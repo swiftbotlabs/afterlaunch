@@ -1,0 +1,57 @@
+{
+ "under 10": {
+  "n": 95069,
+  "alive": 298,
+  "pct": 0.31,
+  "ci": [
+   0.28,
+   0.35
+  ]
+ },
+ "10-49": {
+  "n": 34304,
+  "alive": 758,
+  "pct": 2.21,
+  "ci": [
+   2.06,
+   2.37
+  ]
+ },
+ "50+": {
+  "n": 8220,
+  "alive": 926,
+  "pct": 11.27,
+  "ci": [
+   10.6,
+   11.97
+  ]
+ },
+ "order_holds": true,
+ "ratio_50_vs_under10": 36.4,
+ "ratio_over_10": true,
+ "launched_from": "2026-12-10T06:06:00Z",
+ "launched_to": "2026-12-13T11:59:59Z",
+ "published": {
+  "under 10": {
+   "pct": 0.18,
+   "n": 1115
+  },
+  "10-49": {
+   "pct": 2.4,
+   "n": 538
+  },
+  "50+": {
+   "pct": 14.4,
+   "n": 125
+  }
+ },
+ "run_at": "2026-12-14T12:31:02Z",
+ "code_commit": "e9e8924",
+ "prereg": "analysis/PREREG_forward2.md",
+ "predictions": {
+  "1_order": "PASS",
+  "2_gap_over_10x": "PASS",
+  "3_wilson_no_overlap": "PASS"
+ },
+ "completeness": "every creation hour in the window: 100% of tokens have a 1-day reading"
+}
