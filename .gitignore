@@ -12,3 +12,5 @@ collector/run_chain.sh
 public/data/stats.json
 public/data/cohort.json
 collector/run_pool.sh
+collector/run_matched.sh
+public/data/dl/

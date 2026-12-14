@@ -49,8 +49,21 @@ def run(rows, cutoff=PUBLISHED_AT, dex="pump-fun", until=None):
     res["ratio_over_10"] = bool(res["ratio_50_vs_under10"] and res["ratio_50_vs_under10"] > 10)
     return res
 
+def load(path):
+    """The aggregate dump (JSON) or the downloadable token CSV (.csv or .csv.gz from the site's Data page)."""
+    if not path.endswith((".csv", ".csv.gz")):
+        return json.load(open(path))
+    import csv, gzip
+    fh = gzip.open(path, "rt", newline="") if path.endswith(".gz") else open(path, newline="")
+    out = []
+    for r in csv.DictReader(fh):
+        b = r["first_hour_bucket"] or None
+        out.append({"dex": r["launchpad"], "created_at": r["launched_at_utc"], "first_age_h": float(r["first_seen_age_h"]), "bucket": b,
+                    "obs": [[24, r["trading_at_24h"] == "1"]] if r["trading_at_24h"] != "" else []})
+    return out
+
 if __name__ == "__main__":
-    rows = json.load(open(sys.argv[1]))
+    rows = load(sys.argv[1])
     cut = sys.argv[2] if len(sys.argv) > 2 else PUBLISHED_AT
     until = sys.argv[3] if len(sys.argv) > 3 else None
     res = run(rows, cut, until=until)

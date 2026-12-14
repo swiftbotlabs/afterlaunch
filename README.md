@@ -2,8 +2,9 @@
 
 **How long do new Solana tokens survive?** Afterlaunch follows every token launched on Solana's launchpads (pump.fun,
 LetsBonk, Raydium LaunchLab, Meteora DBC, Bags, Moonshot and more) and publishes live survival curves: how many are
-still trading, how many hold real liquidity and how many graduated at 1 hour, 6 hours, 12 hours, 1 day, 3 days,
-7 days, 14 days and 30 days after launch.
+still trading, how many hold real liquidity and how many graduated at 1 hour, 6 hours, 12 hours, 1 day, 3 days and
+7 days after launch (14 and 30 days fill in as the registry ages). Past a week the view is pump.fun only, from a sample
+of launches read straight from Solana: only pump.fun launches can be listed from one create-only account.
 
 Built for the Long Tail hackathon (CoinGecko API x Superteam), Analytics, Data & Media track. All code in this
 repository was written from 8 December 2026.
@@ -24,12 +25,14 @@ listing gap is the median of every reading from 8–14 Dec against one pooled on
 
 - **Most launches are over within the hour.** One hour after launch, 14.6% of pump.fun tokens still trade. Six hours
   in, about 1 in 43 does.
-- **Market listings overstate survival about 44 times.** Across 25 readings (8–14 Dec 2026), a median
-  12.2% of the month-old pump.fun pools that CoinGecko's megafilter still listed were trading ($50 or more in
-  24 hours; 185 to 325 listed pools per reading, range 1.5–23.4%). Of 11,979 pump.fun launches found on
-  Solana, aged 27 to 33 days and read on 14 Dec, 33 still trade: 0.28% (95% interval 0.20–0.39%).
-  Reading by reading, listings look 5.3 to 84 times healthier. Listings drop a pool a few days after it goes quiet, so
-  any study built on them (CoinGecko's megafilter included) counts only survivors.
+- **Market listings overstate survival about 29 times, read like for like.** On 14 Dec 2026, for pump.fun tokens launched
+  28 to 32 days earlier (5 launch days), Afterlaunch read both sides within minutes, both through the CoinGecko API
+  and both with the same line ($50 or more in 24 hours across all of a token's pools): 77 of 1,573 tokens that
+  the megafilter still lists trade (4.9%); 18 of 10,841 launches from the same days found on Solana do
+  (0.17%, 95% interval 0.11–0.26%). Launch day by launch day the gap runs 10 to 52 times. Listings drop a pool a
+  few days after it goes quiet, so any study built on them (CoinGecko's megafilter included) counts only survivors.
+  Over a week of 6-hourly readings the listed share swung from 1.5% to 23.4% against a pooled on-chain 0.28% of 11,979
+  launches (`#/data` has every reading).
 - **The first hour is the strongest early signal.** pump.fun tokens with 50 or more unique traders in their first hour
   were about 32 times as likely to still trade a day later as tokens with fewer than 10 (11.0% against 0.35%). It is a
   signal, not a guarantee: 89% of the busy tokens still stopped trading within a day.
@@ -62,10 +65,12 @@ goes up.
   on-chain sample of 1,119 launches gives 0.63% (0.30-1.29).
 - **Registry audit.** Of 3,381 pump.fun launches found on chain in the tracked hours, 92.6% are in the registry, and
   426 of the 428 that traded.
-- **Tests.** `python3 -m unittest discover -s tests` (20) and `node --test tests/ssr.test.mjs` (4). They include an
+- **Tests.** `python3 -m unittest discover -s tests` (21) and `node --test tests/ssr.test.mjs tests/csv.test.mjs` (7). They include an
   end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
   worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
-- **Second forward test (14 Dec 2026): passed.** Pre-registered on 11 Dec in `analysis/PREREG_forward2.md`, before its
+- **Second forward test (14 Dec 2026): passed.** Pre-registered on 11 Dec in `analysis/PREREG_forward2.md`
+  ([commit cc8181a](https://github.com/swiftbotlabs/afterlaunch/commit/cc8181ac52bc5e8835e0534f77b0e3319ee4d15d), 11 Dec
+  06:48 UTC, pushed the same day: see the [activity log](https://github.com/swiftbotlabs/afterlaunch/activity)), before its
   data existed: pump.fun launches from 10 Dec 06:06 to 13 Dec 12:00 UTC, three pass/fail predictions. Run on 14 Dec at
   12:31 UTC on 137,593 tokens (every one with its 1-day reading), all three passed:
   1. Order: under 10 < 10-49 < 50+ held: 0.31% (0.28-0.35), 2.21% (2.06-2.37), 11.27% (10.60-11.97). PASS.
@@ -92,6 +97,10 @@ goes up.
 - **Check a wallet.** Paste an address (or let your wallet app share it, no signing): which of its tokens are alive,
   thin or dead.
 - **Embed a chart.** `/embed.html?lp=pump-fun` is an iframe-ready chart that stays current.
+- **Download the data.** `#/data` lists CSVs rebuilt hourly from the same numbers (`/api/curves.csv`,
+  `/api/launchpads.csv`, `/api/chain.csv`, `/api/listing.csv`, `/api/matched.csv`, `/api/cohort.csv`), the JSON
+  endpoints, and a frozen file of the 146,494 tokens behind the second forward test, which `analysis/forward_test.py`
+  reads directly.
 
 ## How CoinGecko API is used
 

@@ -413,6 +413,21 @@ def main():
                            "times_vs_ci": [round(lmed / pool["ci"][1], 1), round(lmed / pool["ci"][0], 1) if pool["ci"][0] else None] if lmed and pool["ci"][1] else None}
     except sqlite3.OperationalError:
         pass
+    # Same-day, definition-matched comparisons (collector/matched.py): for one band of launch days, the on-chain sample and
+    # the listing are read within minutes of each other, both at token level with the same $50-in-24-hours line.
+    matched = []
+    try:
+        for row in c.execute("""select label, age_days, band_from, band_to, chain_n, chain_trading, chain_read_from, chain_read_to,
+                                       listed, listed_trading, listed_pool_trading, listing_read_at from matched order by listing_read_at"""):
+            lab, age, bf, bt, n, a, r0, r1, li, lt, lpt, lr = row
+            if n >= MIN_N and li >= MIN_N:
+                cp_, lp_ = pct(a, n), pct(lt, li)
+                matched.append({"label": lab, "age_days": age, "band_from": bf, "band_to": bt, "chain_n": n, "chain_trading_n": a,
+                                "chain_trading": cp_, "chain_ci": list(wilson(a, n)), "listed": li, "listed_trading_n": lt,
+                                "listed_trading": lp_, "listed_ci": list(wilson(lt, li)), "listed_pool_trading": pct(lpt, li),
+                                "times": round(lp_ / cp_, 1) if cp_ else None, "read_from": r0, "read_to": lr})
+    except sqlite3.OperationalError:
+        pass
     coverage = None
     try:
         # Share of on-chain pump.fun launches that ever reached our registry (launches inside the tracked window only).
@@ -435,7 +450,7 @@ def main():
            "definitions": {"vol_min_usd": VOL_MIN, "sens_vol_usd": SENS_VOL, "liq_min_usd": LIQ_MIN, "max_first_age_h": MAX_FIRST_AGE,
                            "min_n": MIN_N, "checkpoints_h": CHECKS},
            "tokens_tracked": len(launches), "api_calls_logged": calls,
-           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing, "listing_gap": listing_gap, "registry_coverage": coverage}
+           "launchpads": lps, "survivors": survivors[:50], "chain_pumpfun": chain, "listing_view": listing, "listing_gap": listing_gap, "matched": matched, "registry_coverage": coverage}
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp"
     with open(tmp, "w") as fh:

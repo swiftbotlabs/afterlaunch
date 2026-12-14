@@ -2,6 +2,7 @@
 // (link previews, readers without JavaScript, slow phones). app.js replaces it with the interactive page.
 const CHECKS = [1, 6, 12, 24, 72, 168, 336, 720];
 // Frozen listing-gap figure, the same as public/app.js ENTRY (see the Method page, 'The listing gap, measured').
+const MATCH = {"day": "14 Dec", "bands": "5", "ages": "28 to 32 days", "listed": "4.9%", "ln": "1,573", "lk": "77", "onchain": "0.17%", "n": "10,841", "k": "18", "ci": "0.11–0.26%", "times": "about 29 times", "range": "10 to 52 times"};
 const ENTRY = {"day": "14 Dec", "span": "8–14 Dec", "readings": "25", "listed": "12.2%", "listedRange": "1.5–23.4%", "listedN": "185 to 325", "onchain": "0.28%", "ci": "0.20–0.39%", "n": "11,979", "k": "33", "ages": "27 to 33 days", "times": "about 44 times", "timesRange": "5.3 to 84 times"};
 const TLABEL = { 0: "launch", 1: "1h", 6: "6h", 12: "12h", 24: "1 day", 72: "3 days", 168: "7 days", 336: "14 days", 504: "21 days", 720: "30 days", 1080: "45 days", 1440: "60 days" };
 const PALETTE = ["#2F55D4", "#D2542F", "#0F7B6C", "#8A4FC4", "#C98A00", "#2B8BB8", "#B0417B", "#5D7A1F"];
@@ -81,14 +82,14 @@ export function homeHTML(S) {
   let lede = `In the last 24 hours, <b>${fmtInt(tot24)} tokens</b> launched on ${pads} Solana launchpads.`;
   if (n >= 100) lede += ` One day after launch, <b>${fmtPct((100 * a) / n)}</b> were still trading.`;
   const lv = (S.listing_view || []).find((x) => x.t === 720 && x.true_trading != null && !x.capped && x.listed >= 30);
-  if (lv) lede += ` A month on, ${ENTRY.onchain} of ${ENTRY.n} pump.fun launches found on Solana still trade, against a median ${ENTRY.listed} of the month-old pools market listings still show: ${ENTRY.times} fewer (${ENTRY.timesRange} across ${ENTRY.readings} readings, ${ENTRY.span}).`;
+  if (lv) lede += ` A month on, read the same day with the same $50 line, market listings show ${MATCH.listed} of pump.fun tokens still trading; counting every launch from those days found on Solana, it is ${MATCH.onchain} of ${MATCH.n}: ${MATCH.times} fewer (${MATCH.range} across ${MATCH.bands} launch days, ${MATCH.day}).`;
   const pf = S.launchpads.find((l) => l.id === "pump-fun");
   const finds = [];
   const h1 = point(pf, 1), h6 = point(pf, 6);
   if (h1) finds.push(`An hour after launch, ${fmtPct(100 - h1.trading, 0)} of pump.fun tokens have already stopped trading${h6 ? `; six hours in, about 1 in ${fmtInt(100 / h6.trading)} is still trading` : ""}.`);
   const es = pf?.early_signals;
   if (es && es[0].trading_1d && es[2].trading_1d) finds.push(`Tokens with 50 or more traders in their first hour were ${timesWord(es[2].trading_1d / es[0].trading_1d)} as likely to still trade a day later (${fmtPct(es[2].trading_1d)} against ${fmtPct(es[0].trading_1d)} for under 10 traders). It is a signal, not a guarantee: ${fmtPct(100 - es[2].trading_1d, 0)} of the busy tokens still stopped trading within a day.`);
-  if (lv && lv.true_trading > 0) finds.push(`Across ${ENTRY.readings} readings (${ENTRY.span}), a median ${ENTRY.listed} of listed month-old pump.fun pools still traded, against ${ENTRY.onchain} of ${ENTRY.n} launches found on Solana (95% ${ENTRY.ci}): listings look ${ENTRY.times} healthier, ${ENTRY.timesRange} depending on the reading. In the latest reading, counting only pools a market listing still shows, ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Counting every launch found on Solana, it is ${fmtPct(lv.true_trading)}.`);
+  if (lv && lv.true_trading > 0) finds.push(`Read the same day with the same $50 line (${MATCH.day}), ${MATCH.listed} of listed month-old pump.fun tokens still traded against ${MATCH.onchain} of ${MATCH.n} launches from the same days found on Solana: ${MATCH.times}, ${MATCH.range} launch day by launch day. Across ${ENTRY.readings} readings (${ENTRY.span}), a median ${ENTRY.listed} of listed month-old pump.fun pools still traded, against ${ENTRY.onchain} of ${ENTRY.n} launches found on Solana (95% ${ENTRY.ci}): listings look ${ENTRY.times} healthier, ${ENTRY.timesRange} depending on the reading. In the latest reading, counting only pools a market listing still shows, ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Counting every launch found on Solana, it is ${fmtPct(lv.true_trading)}.`);
   const shown = S.launchpads.filter((l) => l.launched_24h > 0 || l.curve.length);
   const nSmall = shown.filter(small).length;
   const rows = [...shown.filter((l) => !small(l)), ...shown.filter(small)].map((l, i) => {

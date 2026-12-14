@@ -41,6 +41,31 @@ def freeze(S, until=None):
                    "median_x_vs_ci": [round(med_l / p["ci"][1], 1), round(med_l / p["ci"][0], 1) if p["ci"][0] else None]},
     }
 
+def freeze_matched(S, day_label):
+    """The same-day, definition-matched gap: bands whose label ends with -<day_label> (e.g. 1214), pooled and per band."""
+    ms = [m for m in S.get("matched") or [] if m["label"].endswith("-" + day_label)]
+    n = sum(m["chain_n"] for m in ms); k = sum(m["chain_trading_n"] for m in ms)
+    ln = sum(m["listed"] for m in ms); lk = sum(m["listed_trading_n"] for m in ms)
+    import math
+    z = 1.96
+    def wilson(a, b):
+        p = a / b; d = 1 + z * z / b; c = p + z * z / (2 * b); h = z * math.sqrt(p * (1 - p) / b + z * z / (4 * b * b))
+        return 100 * max(0.0, (c - h) / d), 100 * min(1.0, (c + h) / d)
+    on, li = 100 * k / n, 100 * lk / ln
+    lo, hi = wilson(k, n)
+    per = []
+    for m in ms:
+        if m["chain_trading_n"]:
+            per.append(m["listed_trading"] / m["chain_trading"])
+        else:  # nothing still trading on chain that day: bound the ratio with the top of the on-chain interval
+            per.append(m["listed_trading"] / wilson(0, m["chain_n"])[1])
+    ages = sorted(m["age_days"] for m in ms)
+    return {"day": day(ms[0]["read_to"]), "bands": str(len(ms)), "ages": f"{ages[0]:g} to {ages[-1]:g} days",
+            "listed": pct(li), "ln": f"{ln:,}", "lk": f"{lk:,}", "onchain": pct(on), "n": f"{n:,}", "k": f"{k:,}",
+            "ci": f"{pct(lo)[:-1]}–{pct(hi)}", "times": f"about {times(li / on)} times" if on else "n/a",
+            "range": f"{times(min(per))} to {times(max(per))} times",
+            "_per": [{"age": m["age_days"], "listed": f"{m['listed_trading_n']}/{m['listed']}", "chain": f"{m['chain_trading_n']}/{m['chain_n']}", "x": round(x, 1)} for m, x in zip(ms, per)]}
+
 if __name__ == "__main__":
     S = json.load(open(sys.argv[1]))
     print(json.dumps(freeze(S, sys.argv[2] if len(sys.argv) > 2 else None), ensure_ascii=False, indent=1))

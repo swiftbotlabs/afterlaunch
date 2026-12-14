@@ -20,7 +20,7 @@ test("numbers are in the HTML", () => {
   const h = homeHTML(S);
   assert.match(h, /37,139 tokens/);
   assert.match(h, /One day after launch, <b>1\.2%<\/b>/);
-  assert.match(h, /A month on, 0\.28\% of 11,979 pump\.fun launches found on Solana still trade, against a median 12\.2\% of the month-old pools market listings still show: about 44 times fewer/);
+  assert.match(h, /A month on, read the same day with the same \$50 line, market listings show 4\.9\% of pump\.fun tokens still trading; counting every launch from those days found on Solana, it is 0\.17\% of 10,841: about 29 times fewer/);
   assert.match(h, /86% of pump\.fun tokens have already stopped trading/);
   assert.match(h, /about 1 in 43/);
   assert.match(h, /32 times as likely to still trade a day later \(11% against 0\.35%/);

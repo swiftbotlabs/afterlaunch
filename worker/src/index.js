@@ -209,6 +209,23 @@ async function renderIndex(request, env) {
   }
 }
 
+// CSV downloads, built from the same hourly stats as the site (Data page lists them). Every row carries its own counts.
+const csvCell = (v) => (v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+const CSV = {
+  "/api/curves.csv": (S) => [["launchpad", "checkpoint_hours", "tokens_observed", "still_trading_pct", "ci95_low", "ci95_high", "censored", "liquid_10k_pct", "graduated_pct", "generated_at"],
+    S.launchpads.flatMap((l) => l.curve.map((c) => [l.id, c.t, c.n, c.trading, c.ci?.[0], c.ci?.[1], c.censored, c.liquid, c.grad, S.generated_at]))],
+  "/api/launchpads.csv": (S) => [["launchpad", "name", "launched_last_24h", "tracked", "half_life_hours", "half_life_under_hours", "generated_at"],
+    S.launchpads.map((l) => [l.id, l.name, l.launched_24h, l.tracked, l.half_life?.h, l.half_life?.lt, S.generated_at])],
+  "/api/chain.csv": (S) => [["launch_age_days", "launches_sampled", "still_trading_pct", "ci95_low", "ci95_high", "graduated_pct", "has_market_data_pct", "sampled_at"],
+    (S.chain_pumpfun || []).map((c) => [c.days, c.n, c.trading, c.ci?.[0], c.ci?.[1], c.grad, c.listed, c.sampled_at])],
+  "/api/listing.csv": (S) => [["taken_at", "listed_pools", "listed_trading", "listed_trading_pct", "pooled_onchain_pct", "times"],
+    (S.listing_gap?.readings || []).map((r) => [r.taken_at, r.listed, r.listed_trading_n, r.listed_trading, S.listing_gap.pool.trading, r.times])],
+  "/api/matched.csv": (S) => [["launch_age_days", "launched_from", "launched_to", "onchain_launches", "onchain_trading", "onchain_pct", "onchain_ci95_low", "onchain_ci95_high", "listed_pools", "listed_trading", "listed_pct", "listed_ci95_low", "listed_ci95_high", "times", "read_from", "read_to"],
+    (S.matched || []).map((m) => [m.age_days, m.band_from, m.band_to, m.chain_n, m.chain_trading_n, m.chain_trading, m.chain_ci?.[0], m.chain_ci?.[1], m.listed, m.listed_trading_n, m.listed_trading, m.listed_ci?.[0], m.listed_ci?.[1], m.times, m.read_from, m.read_to])],
+  "/api/cohort.csv": (C) => [["mint", "symbol", "launched_utc_hour", ...C.checkpoints_h.map((t) => `trading_at_${t}h`), "graduated", "launchpad", "cohort_hour"],
+    C.tokens.map((t) => [t[0], t[1], t[2], ...t[3], t[4], C.launchpad, C.hour])],
+};
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -242,6 +259,14 @@ export default {
     try {
       if (p === "/api/stats") {
         return getStats(env, request);
+      } else if (CSV[p]) {
+        const key = p === "/api/cohort.csv" ? "cohort" : "stats";
+        const data = await (await getStats(env, request, key)).json();
+        const [head, rows] = CSV[p](data);
+        const body = [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
+        const name = p.slice(5).replace(".csv", "");
+        return new Response(body, { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "public, max-age=300",
+          "content-disposition": `attachment; filename="afterlaunch-${name}-${(data.generated_at || "").slice(0, 10)}.csv"`, "access-control-allow-origin": "*" } });
       } else if (p === "/api/cohort") {
         return getStats(env, request, "cohort");
       } else if (p.startsWith("/api/token/")) {
