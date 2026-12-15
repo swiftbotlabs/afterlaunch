@@ -219,7 +219,8 @@ class MatchedGap(unittest.TestCase):
         import freeze_entry
         band = lambda age, ln, lk, n, k: {"label": f"m{age}-1214", "age_days": age, "listed": ln, "listed_trading_n": lk,
                                            "listed_trading": 100 * lk / ln, "chain_n": n, "chain_trading_n": k,
-                                           "chain_trading": 100 * k / n, "read_to": "2026-12-14T18:00:00Z"}
+                                           "chain_trading": 100 * k / n, "read_to": "2026-12-14T18:00:00Z",
+                                           "band_from": f"2026-11-{44 - age}T05:00:00Z"}
         S = {"matched": [band(30, 200, 10, 2000, 5), band(31, 200, 6, 2000, 0), band(29, 100, 1, 1000, 1)]}
         M = freeze_entry.freeze_matched(S, "1214")
         self.assertEqual((M["lk"], M["ln"], M["k"], M["n"]), ("17", "500", "6", "5,000"))
@@ -228,6 +229,20 @@ class MatchedGap(unittest.TestCase):
         self.assertEqual(M["times"], "about 28 times")
         self.assertEqual(M["range"], "10 to 20 times")  # 29 d: 1%/0.1%; 30 d: 5%/0.25%; 31 d: 3% / 0.19% (top of the 0-of-2,000 interval) = 15.6
         self.assertEqual(M["ages"], "29 to 31 days")
+        # 95% interval of the pooled ratio, Katz log method: 28.3 x exp(+-1.96 * 0.4725) = 11.2 to 71.5
+        self.assertEqual(M["rrci"], "11 to 72 times")
+        self.assertEqual(M["perDay"], "28 times on 14 Dec")
+
+    def test_two_sittings(self):
+        import freeze_entry
+        b = lambda lab, day, ln, lk, n, k: {"label": lab, "age_days": 30, "listed": ln, "listed_trading_n": lk, "listed_trading": 100 * lk / ln,
+                                            "chain_n": n, "chain_trading_n": k, "chain_trading": 100 * k / n,
+                                            "read_to": f"2026-12-{day}T05:00:00Z", "band_from": f"2026-11-{day}T05:00:00Z"}
+        S = {"matched": [b("m30-1214", 14, 200, 10, 2000, 4), b("m30-1215", 15, 300, 9, 3000, 3), b("m30-1216", 16, 100, 50, 1000, 1)]}
+        M = freeze_entry.freeze_matched(S, "1214,1215")  # the 16 Dec band is left out
+        self.assertEqual((M["lk"], M["ln"], M["k"], M["n"], M["bands"], M["sittings"]), ("19", "500", "7", "5,000", "2", "2"))
+        self.assertEqual(M["day"], "14–15 Dec")
+        self.assertEqual(M["perDay"], "25 times on 14 Dec and 30 times on 15 Dec")
 
 
 if __name__ == "__main__":

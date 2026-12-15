@@ -26,51 +26,29 @@
   ]
  },
  "matched": {
-  "entry": {
-   "day": "14 Dec",
-   "bands": "5",
-   "ages": "28 to 32 days",
-   "listed": "4.9%",
-   "ln": "1,573",
-   "lk": "77",
-   "onchain": "0.17%",
-   "n": "10,841",
-   "k": "18",
-   "ci": "0.11–0.26%",
-   "times": "about 29 times",
-   "range": "10 to 52 times"
-  },
-  "bands": [
-   {
-    "age": 30.0,
-    "listed": "7/272",
-    "chain": "3/2240",
-    "x": 19.8
-   },
-   {
-    "age": 29.0,
-    "listed": "22/359",
-    "chain": "3/2043",
-    "x": 40.9
-   },
-   {
-    "age": 31.0,
-    "listed": "9/301",
-    "chain": "6/2050",
-    "x": 10.3
-   },
-   {
-    "age": 28.0,
-    "listed": "12/355",
-    "chain": "2/2247",
-    "x": 37.6
-   },
-   {
-    "age": 32.0,
-    "listed": "27/286",
-    "chain": "4/2261",
-    "x": 52.4
-   }
-  ]
+  "day": "14–15 Dec",
+  "sittings": "2",
+  "rrci": "21 to 41 times",
+  "perDay": "29 times on 14 Dec and 29 times on 15 Dec",
+  "launch_days": "7",
+  "bands": "12",
+  "ages": "27 to 33 days",
+  "listed": "4.8%",
+  "ln": "4,168",
+  "lk": "202",
+  "onchain": "0.17%",
+  "n": "25,247",
+  "k": "42",
+  "ci": "0.12–0.22%",
+  "times": "about 29 times",
+  "range": "10 to 161 times"
+ },
+ "series": {
+  "from": "8 Dec",
+  "to": "15 Dec",
+  "days": "8",
+  "readings": "29",
+  "listedRange": "1.5–23.4%",
+  "xRange": "7.5 to 74 times"
  }
 }

@@ -18,10 +18,10 @@ const S = {
 
 test("numbers are in the HTML", () => {
   const h = homeHTML(S);
-  assert.match(h, /37,139 launched on 2 Solana launchpads/);
-  assert.match(h, /One day after launch, <b>1\.2%<\/b> of new tokens are still trading/);
-  assert.match(h, /Market listings make month-old pump\.fun tokens look <b>10 to 52 times healthier<\/b>/);
-  assert.match(h, /<b>0\.17%<\/b> do \(18 of 10,841, 95% interval 0\.11–0\.26%\)/);
+  assert.match(h, /37,139 tokens launched on 2 Solana launchpads/);
+  assert.match(h, /One day after launch, <b>1\.20%<\/b> of pump\.fun tokens are still trading \(95% interval 1\.10%–1\.30%, Kaplan-Meier, 1,000 tokens\)/);
+  assert.match(h, /Market listings make month-old pump\.fun tokens look <b>about 29 times healthier<\/b> than they are: <b>21 to 41 times<\/b> \(95% interval\), and 29 times on 14 Dec and 29 times on 15 Dec/);
+  assert.match(h, /<b>0\.17%<\/b> do \(42; 95% interval 0\.12–0\.22%\)/);
   assert.match(h, /86% of pump\.fun tokens have already stopped trading/);
   assert.match(h, /about 1 in 43/);
   assert.match(h, /32 times as likely to still trade a day later \(11% against 0\.35%/);

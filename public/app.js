@@ -13,7 +13,9 @@ const EXAMPLE_TOKENS = [];
 // Listed: median of every 6-hourly megafilter reading of month-old pump.fun pools, 8 to 14 Dec. On chain: one pooled sample.
 // Same day, same line: on-chain sample and listing read within minutes of each other for the same launch days, both at
 // token level with $50 in 24 hours (collector/matched.py). Frozen so site, README and entry match.
-const MATCH = {"day": "14 Dec", "bands": "5", "ages": "28 to 32 days", "listed": "4.9%", "ln": "1,573", "lk": "77", "onchain": "0.17%", "n": "10,841", "k": "18", "ci": "0.11–0.26%", "times": "about 29 times", "range": "10 to 52 times"};
+const MATCH = {"day": "14–15 Dec", "sittings": "2", "rrci": "21 to 41 times", "perDay": "29 times on 14 Dec and 29 times on 15 Dec", "launch_days": "7", "bands": "12", "ages": "27 to 33 days", "listed": "4.8%", "ln": "4,168", "lk": "202", "onchain": "0.17%", "n": "25,247", "k": "42", "ci": "0.12–0.22%", "times": "about 29 times", "range": "10 to 161 times"};
+// Frozen day-by-day series of listing readings (analysis/freeze_entry.py freeze_series), quoted in the entry.
+const SERIES = {"from": "8 Dec", "to": "15 Dec", "days": "8", "readings": "29", "listedRange": "1.5–23.4%", "xRange": "7.5 to 74 times"};
 const ENTRY = {"day": "14 Dec", "span": "8–14 Dec", "readings": "25", "listed": "12.2%", "listedRange": "1.5–23.4%", "listedN": "185 to 325", "onchain": "0.28%", "ci": "0.20–0.39%", "n": "11,979", "k": "33", "ages": "27 to 33 days", "times": "about 44 times", "timesRange": "5.3 to 84 times"};
 let STATS = null;
 let COHORT = null;
@@ -344,8 +346,9 @@ function headline() {
   };
   const d1 = agg(24, "trading"), h6 = agg(6, "trading");
   let s = "";
-  if ((STATS.listing_view || []).length || (STATS.matched || []).length) s += `<p class="lede">Market listings make month-old pump.fun tokens look <b>${MATCH.range} healthier</b> than they are. Read the same day with the same $50 line (${MATCH.bands} launch days, ${MATCH.day}), ${MATCH.listed} of listed tokens still trade; of every launch from those days found on Solana, <b>${MATCH.onchain}</b> do (${MATCH.k} of ${MATCH.n}, 95% interval ${MATCH.ci}).</p>`;
-  s += `<p class="lede lede-2">${d1 ? `One day after launch, <b>${fmtPct(d1.pct)}</b> of new tokens are still trading` : h6 ? `Six hours after launch, <b>${fmtPct(h6.pct)}</b> of new tokens are still trading` : "New tokens stop trading fast"}: ${fmtInt(tot24)} launched on ${pads} Solana launchpads in the last 24 hours.</p>`;
+  if ((STATS.listing_view || []).length || (STATS.matched || []).length) s += `<p class="lede">Market listings make month-old pump.fun tokens look <b>about 29 times healthier</b> than they are: <b>${MATCH.rrci}</b> (95% interval), and ${MATCH.perDay}. Read the same day with the same $50 line (${MATCH.day}, ${MATCH.bands} launch-day bands), ${MATCH.listed} of ${MATCH.ln} listed tokens still trade; of ${MATCH.n} launches from those days found on Solana, <b>${MATCH.onchain}</b> do (${MATCH.k}; 95% interval ${MATCH.ci}).</p>`;
+  const pd = point(lpById("pump-fun"), 24);
+  s += `<p class="lede lede-2">${pd?.ci ? `One day after launch, <b>${fmtPct(pd.trading, 2)}</b> of pump.fun tokens are still trading (95% interval ${fmtPct(pd.ci[0], 2)}–${fmtPct(pd.ci[1], 2)}, Kaplan-Meier, ${fmtInt(pd.n)} tokens)` : d1 ? `One day after launch, <b>${fmtPct(d1.pct)}</b> of new tokens are still trading` : h6 ? `Six hours after launch, <b>${fmtPct(h6.pct)}</b> of new tokens are still trading` : "New tokens stop trading fast"}. ${fmtInt(tot24)} tokens launched on ${pads} Solana launchpads in the last 24 hours.</p>`;
   return s;
 }
 
@@ -362,15 +365,17 @@ function seriesBlock() {
   const dayX = g.pool.trading > 0 ? [...days.values()].map((rs) => med(rs.map((r) => r.listed_trading)) / g.pool.trading) : [];
   const rows = [...days.entries()].map(([d, rs]) => {
     const v = rs.map((r) => r.listed_trading), lo = Math.min(...v), hi = Math.max(...v), m = med(v);
-    const mt = (mByDay.get(d) || []).filter((x) => x.times != null), mts = mt.map((x) => x.times);
+    // same-day matched, pooled over that day's bands (every band counts, including ones with no on-chain survivor)
+    const mt = mByDay.get(d) || [], ck = mt.reduce((a, x) => a + x.chain_trading_n, 0), cn = mt.reduce((a, x) => a + x.chain_n, 0);
+    const pooledX = ck ? (mt.reduce((a, x) => a + x.listed_trading_n, 0) / mt.reduce((a, x) => a + x.listed, 0)) / (ck / cn) : null;
     const xw = (r) => (r >= 10 ? Math.round(r) : r.toFixed(1)) + "×";
     return `<tr><td class="age">${fmtDate(d + "T12:00:00Z")}</td>
       <td>${fmtPct(m)}<span class="n">${rs.length > 1 ? `${rs.length} readings, ${fmtPct(lo)}–${fmtPct(hi)}` : "1 reading"}</span></td>
-      <td>${g.pool.trading > 0 ? xw(m / g.pool.trading) : "–"}${mts.length ? `<span class="n">same-day matched: ${xw(Math.min(...mts))}${mts.length > 1 ? `–${xw(Math.max(...mts))}` : ""} (${mt.length} launch day${mt.length > 1 ? "s" : ""})</span>` : ""}</td></tr>`;
+      <td>${g.pool.trading > 0 ? xw(m / g.pool.trading) : "–"}${pooledX ? `<span class="n">same-day matched: ${xw(pooledX)} (${mt.length} launch-day band${mt.length > 1 ? "s" : ""})</span>` : ""}</td></tr>`;
   }).join("");
   return `<h3 class="series-h">Day by day</h3>
   <div class="scroll"><table class="life series"><thead><tr><th>Read on</th><th>Listed month-old tokens still trading</th><th>Times the share of every launch (${fmtPct(g.pool.trading)})</th></tr></thead><tbody>${rows}</tbody></table></div>
-  <p class="small">Day by day, the listed share ran ${dayX.length ? `${timesWord(Math.min(...dayX))} to ${timesWord(Math.max(...dayX))}` : "many times"} the share of every launch. It swings with the launch day being read (${ENTRY.listedRange} across the first ${ENTRY.readings} readings), but it never comes near the share of every launch: ${ENTRY.onchain} of ${ENTRY.n} pump.fun launches aged ${ENTRY.ages} found on Solana (95% ${ENTRY.ci}). <a href="#/method">How each side is counted</a> · <a href="/api/listing.csv" download>listing.csv</a> · <a href="/api/matched.csv" download>matched.csv</a></p>`;
+  <p class="small">From ${SERIES.from} to ${SERIES.to} (${SERIES.readings} readings), the listed share ran ${SERIES.xRange} the share of every launch, day by day. It swings with the launch day being read (${SERIES.listedRange}), but it never comes near the share of every launch: ${ENTRY.onchain} of ${ENTRY.n} pump.fun launches aged ${ENTRY.ages} found on Solana (95% ${ENTRY.ci}). <a href="#/method">How each side is counted</a> · <a href="/api/listing.csv" download>listing.csv</a> · <a href="/api/matched.csv" download>matched.csv</a></p>`;
 }
 
 // Survivors shown by name: plain-ASCII symbols only (look-alike tickers such as a Cyrillic "USDC" are left out) and no slurs.
@@ -478,7 +483,7 @@ function copycatSection() {
 function matchedTable() {
   const ms = STATS.matched || [];
   if (!ms.length) return "";
-  const rows = [...ms].sort((a, b) => b.read_to.localeCompare(a.read_to) || a.age_days - b.age_days).slice(0, 10).map((m) => `<tr><td>${m.age_days} days ago<span class="n">launched ${fmtDate(new Date((Date.parse(m.band_from) + Date.parse(m.band_to)) / 2).toISOString())} ±12 h</span></td>
+  const rows = [...ms].sort((a, b) => b.read_to.localeCompare(a.read_to) || a.age_days - b.age_days).slice(0, 14).map((m) => `<tr><td>${m.age_days} days ago<span class="n">read ${fmtDate(m.read_to)}</span><span class="n">launched ${fmtDate(new Date((Date.parse(m.band_from) + Date.parse(m.band_to)) / 2).toISOString())} ±12 h</span></td>
     <td>${fmtPct(m.listed_trading)}<span class="n">${fmtInt(m.listed_trading_n)} of ${fmtInt(m.listed)}</span><span class="n">95% ${fmtPct(m.listed_ci[0])}–${fmtPct(m.listed_ci[1])}</span></td>
     <td>${fmtPct(m.chain_trading)}<span class="n">${fmtInt(m.chain_trading_n)} of ${fmtInt(m.chain_n)}</span><span class="n">95% ${fmtPct(m.chain_ci[0])}–${fmtPct(m.chain_ci[1])}</span></td>
     <td>${m.times != null ? timesWord(m.times) : "–"}</td></tr>`).join("");
@@ -516,7 +521,7 @@ function biasSection() {
     <td style="text-align:left;width:38%"><span class="hbar list" style="width:${(100 * x.listed_trading) / max}%"></span>${fmtPct(x.listed_trading)}<span class="n">of ${fmtInt(x.listed)} pools still listed</span></td>
     <td style="text-align:left;width:38%"><span class="hbar true" style="width:${Math.max(1, (100 * x.true_trading) / max)}%"></span>${fmtPct(x.true_trading)}<span class="n">of ${fmtInt(x.true_n)} launches</span></td></tr>`).join("");
   return `<h2>Why other survival numbers look better</h2>
-  <p class="lede" style="font-size:19px">Same day, same line. On ${MATCH.day}, for pump.fun tokens launched ${MATCH.ages} earlier, a market listing shows ${MATCH.listed} still trading. Count every launch from the same days found on Solana, read within the same hour, and it is ${MATCH.onchain}: ${MATCH.times} lower, ${MATCH.range} launch day by launch day.</p>
+  <p class="lede" style="font-size:19px">Same day, same line. On ${MATCH.day}, for pump.fun tokens launched ${MATCH.ages} earlier, a market listing shows ${MATCH.listed} still trading. Count every launch from the same days found on Solana, read within the same hour, and it is ${MATCH.onchain}: ${MATCH.times} lower (95% interval ${MATCH.rrci}), and ${MATCH.perDay}. Band by band it runs ${MATCH.range}; the widest bands are the ones where 0 or 1 of about 2,000 launches still trade.</p>
   ${matchedTable()}
   <h3>Over a week of readings</h3>
   <p>The listing is also read every 6 hours. Its median, ${ENTRY.listed}, against one pooled on-chain sample of ${ENTRY.n} launches (${ENTRY.onchain}) gives ${ENTRY.times}, ${ENTRY.timesRange} across ${ENTRY.readings} readings (${ENTRY.span}). Read the same day, the gap is the one above.</p>
@@ -687,7 +692,7 @@ async function renderToken(mint) {
   if (t.launchpad && t.age_h != null && t.age_h <= 2 && lpById(t.launchpad)?.early_signals && t.first_hour_traders != null) {
     const es = lpById(t.launchpad).early_signals, n = t.first_hour_traders;
     const b = es[n < 10 ? 0 : n < 50 ? 1 : 2];
-    odds = `It had ${fmtInt(n)} traders in the last hour. Of ${esc(lpName)} tokens with ${b.bucket} traders in their first hour, ${fmtPct(b.trading_1d)} were still trading a day later (${fmtInt(b.n)} tokens).`;
+    odds = `It had ${fmtInt(n)} ${n === 1 ? "trader" : "traders"} in the last hour. Of ${esc(lpName)} tokens with ${b.bucket} traders in their first hour, ${fmtPct(b.trading_1d)} were still trading a day later (${fmtInt(b.n)} tokens).`;
   } else if (br?.next && br.paired && trading && br.now.trading > 0) {
     // Conditional odds: of tokens still trading at this age, how many were still trading at the next checkpoint.
     const cond = Math.min(100, (100 * br.next.trading) / br.now.trading);
@@ -837,7 +842,7 @@ function renderMethod() {
   <p><b>How sensitive is "dead"?</b> A token counts as trading when it did at least $50 of volume in the window. The toggle above the chart redraws every curve at $10, $250 and $1,000. On pump.fun the share still trading after an hour moves from 18.8% at $10 to 4.1% at $1,000, and after 3 days from 0.83% to 0.16%: the level moves, the steep early fall does not. At every line, fewer than 1 in 50 pump.fun tokens still trades after a day. Launchpads in the middle of the table swap places at the stricter lines, so compare them at the line you care about.</p>
   <h3>What keeps the numbers honest</h3>
   <p>The megafilter stops listing inactive pools after about four days. A study built on it alone would see only survivors. Afterlaunch counts a token only if it entered the registry before it was ${d.max_first_age_h} hours old, so the dead stay in the denominator.</p>
-  <p id="matched"><b>Same day, same line</b>: the headline gap compares like with like. For each of ${MATCH.bands} bands of launch days (pump.fun launches ${MATCH.ages} old on ${MATCH.day}), Afterlaunch samples the launches from Solana and reads each token through the CoinGecko API, then, minutes later, reads every pool the megafilter still lists for the same 24 hours of launch times and reads those pools' tokens through the same call. Both sides count a token as trading if it did $50 or more of volume in the last 24 hours across all of its pools. Listed: ${MATCH.lk} of ${MATCH.ln} tokens (${MATCH.listed}); every launch: ${MATCH.k} of ${MATCH.n} (${MATCH.onchain}, 95% ${MATCH.ci}); ${MATCH.times}, ${MATCH.range} band by band. Code: collector/matched.py.</p>
+  <p id="matched"><b>Same day, same line</b>: the headline gap compares like with like. For each of ${MATCH.bands} bands of launch days, read on ${MATCH.sittings} days (pump.fun launches ${MATCH.ages} old on ${MATCH.day}), Afterlaunch samples the launches from Solana and reads each token through the CoinGecko API, then, minutes later, reads every pool the megafilter still lists for the same 24 hours of launch times and reads those pools' tokens through the same call. Both sides count a token as trading if it did $50 or more of volume in the last 24 hours across all of its pools. Listed: ${MATCH.lk} of ${MATCH.ln} tokens (${MATCH.listed}); every launch: ${MATCH.k} of ${MATCH.n} (${MATCH.onchain}, 95% ${MATCH.ci}); ${MATCH.times} (95% interval of the ratio ${MATCH.rrci}, Katz log method), ${MATCH.perDay}; ${MATCH.range} band by band. Code: collector/matched.py.</p>
   <p id="listing-gap"><b>The listing gap, measured</b>: to show how far a listings-only study is off, Afterlaunch reads what one would see. Every 6 hours it asks the megafilter for every pump.fun pool still listed among launches from 30 days earlier (a 24-hour band of launch times) and counts the share that traded $50 or more in the last 24 hours. Against it stands one pooled on-chain sample: ${ENTRY.n} pump.fun launches aged ${ENTRY.ages}, found from their launch transactions at random moments spread evenly across those days and read through the CoinGecko API on ${ENTRY.day}, with the same $50 line. ${ENTRY.k} of them still trade: ${ENTRY.onchain} (95% interval ${ENTRY.ci}). Each listing reading is divided by that share, so the gap is quoted as a median and a range (${ENTRY.times}, ${ENTRY.timesRange} across ${ENTRY.readings} readings, ${ENTRY.span}), never as one lucky reading. The listed share moves between readings because the day of launches being read slides forward and a few hundred listed pools heat up or cool down; every listing reading, even the lowest, sits above the top of the on-chain interval.</p>
   ${coverageNote()}
   <p>No rate is shown for fewer than ${d.min_n} tokens. Every table lists how many tokens it is built on.</p>
@@ -906,7 +911,7 @@ function reportFindings() {
     const r = lv.listed_trading / lv.true_trading;
     const lvci = (STATS.chain_pumpfun || []).find((c) => c.t === lv.t)?.ci;
     F.push({ id: "listings", title: `Market listings make month-old tokens look ${MATCH.times} healthier than they are.`,
-      body: `Listings stop showing a pool a few days after it goes quiet. Read the same day with the same $50 line (${MATCH.day}, launches ${MATCH.ages} old), listed tokens: ${MATCH.listed}; every launch found on Solana: ${MATCH.onchain} of ${MATCH.n} (95% ${MATCH.ci}), ${MATCH.range} launch day by launch day. Across ${ENTRY.readings} readings (${ENTRY.span}), a median ${ENTRY.listed} of listed month-old pump.fun pools still traded; of ${ENTRY.n} launches found on Solana, aged ${ENTRY.ages}, ${ENTRY.onchain} do (95% ${ENTRY.ci}): ${ENTRY.timesRange} depending on the reading. In the latest reading, count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}${lvci ? `; even the top of its 95% interval is ${fmtPct(lvci[1])}` : ""}. Reading of ${fmtWhen(lv.taken_at)}.${churn(lv).replace(/ The on-chain share is measured.*$/, "")}`,
+      body: `Listings stop showing a pool a few days after it goes quiet. Read the same day with the same $50 line (${MATCH.day}, launches ${MATCH.ages} old), listed tokens: ${MATCH.listed}; every launch found on Solana: ${MATCH.onchain} of ${MATCH.n} (95% ${MATCH.ci}): ${MATCH.times} (95% interval ${MATCH.rrci}), ${MATCH.perDay}. Across ${ENTRY.readings} readings (${ENTRY.span}), a median ${ENTRY.listed} of listed month-old pump.fun pools still traded; of ${ENTRY.n} launches found on Solana, aged ${ENTRY.ages}, ${ENTRY.onchain} do (95% ${ENTRY.ci}): ${ENTRY.timesRange} depending on the reading. In the latest reading, count only what a listing still shows and ${fmtPct(lv.listed_trading)} of month-old pump.fun tokens seem to trade. Count every launch, found from the launch transactions on Solana, and it is ${fmtPct(lv.true_trading)}${lvci ? `; even the top of its 95% interval is ${fmtPct(lvci[1])}` : ""}. Reading of ${fmtWhen(lv.taken_at)}.${churn(lv).replace(/ The on-chain share is measured.*$/, "")}`,
       viz: hbars([{ label: "Counting listed pools", v: lv.listed_trading, note: `of ${fmtInt(lv.listed)} pools`, col: "var(--dead)" },
         { label: "Counting every launch", v: lv.true_trading, note: `of ${fmtInt(lv.true_n)} launches`, col: "var(--line)" }]),
       src: "Listed pools: CoinGecko API megafilter. Launches: Solana mainnet" });

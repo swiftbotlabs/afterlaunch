@@ -25,7 +25,7 @@ git clone https://github.com/swiftbotlabs/afterlaunch && cd afterlaunch && npx w
 With no key and no collector, the Worker serves a dated snapshot of the live data (`public/demo/`) and one saved token
 check, marked as a demo. Put `COINGECKO_API_KEY=...` in `.dev.vars` for live token checks.
 
-![Afterlaunch home: one hour of pump.fun launches, each dot a token](docs/home.png)
+![Afterlaunch home: the token check first, then the base rates behind it](docs/home.png)
 
 | Report | Token check | Launchpads |
 |---|---|---|
@@ -34,18 +34,19 @@ check, marked as a demo. Put `COINGECKO_API_KEY=...` in `.dev.vars` for live tok
 ## What it found
 
 Numbers move every hour; the site dates each one. The first and last are from 11 December 2026, 06:23 UTC; the
-listing gap is the median of every reading from 8–14 Dec against one pooled on-chain sample read on 14 Dec.
+listing gap was read on 14 and 15 Dec 2026.
 
 - **Most launches are over within the hour.** One hour after launch, 14.6% of pump.fun tokens still trade. Six hours
   in, about 1 in 43 does.
-- **Market listings make month-old tokens look 10 to 52 times healthier, launch day by launch day.** On 14 Dec 2026,
-  for pump.fun tokens launched 28 to 32 days earlier (5 launch days), Afterlaunch read both sides within minutes, both through the CoinGecko API
-  and both with the same line ($50 or more in 24 hours across all of a token's pools): 77 of 1,573 tokens that
-  the megafilter still lists trade (4.9%); 18 of 10,841 launches from the same days found on Solana do
-  (0.17%, 95% interval 0.11–0.26%): about 29 times pooled, 10 to 52 times launch day by launch day. Listings drop a pool a
-  few days after it goes quiet, so any study built on them (CoinGecko's megafilter included) counts only survivors.
-  Over a week of 6-hourly readings the listed share swung from 1.5% to 23.4% against a pooled on-chain 0.28% of 11,979
-  launches (`#/data` has every reading).
+- **Market listings make month-old tokens look about 29 times healthier (95% interval 21 to 41), on both days we read
+  them.** On 14 and 15 Dec 2026, for pump.fun tokens launched 27 to 33 days earlier (12 launch-day bands), Afterlaunch
+  read both sides within minutes, both through the CoinGecko API and both with the same line ($50 or more in 24 hours
+  across all of a token's pools): 202 of 4,168 tokens that the megafilter still lists trade (4.8%); 42 of 25,247
+  launches from the same days found on Solana do (0.17%, 95% interval 0.12–0.22%). That is 29 times on 14 Dec and 29
+  times on 15 Dec; band by band it runs 10 to 161 times, widest where 0 or 1 of about 2,000 launches still trade.
+  Listings drop a pool a few days after it goes quiet, so any study built on them (CoinGecko's megafilter included)
+  counts only survivors. Day by day, over 29 six-hourly readings from 8 to 15 Dec, the listed share swung from 1.5% to
+  23.4%: 7.5 to 74 times a pooled on-chain 0.28% of 11,979 launches (`#/data` has every reading).
 - **The first hour sets the base rate.** pump.fun tokens with 50 or more unique traders in their first hour
   were about 32 times as likely to still trade a day later as tokens with fewer than 10 (11.0% against 0.35%). It is a
   base rate across thousands of tokens, not a trading signal: 89% of the busy tokens still stopped trading within a day.
@@ -78,7 +79,7 @@ goes up.
   on-chain sample of 1,119 launches gives 0.63% (0.30-1.29).
 - **Registry audit.** Of 3,381 pump.fun launches found on chain in the tracked hours, 92.6% are in the registry, and
   426 of the 428 that traded.
-- **Tests.** `python3 -m unittest discover -s tests` (21) and `node --test tests/ssr.test.mjs tests/csv.test.mjs tests/share.test.mjs` (13). They include an
+- **Tests.** `python3 -m unittest discover -s tests` (22) and `node --test tests/ssr.test.mjs tests/csv.test.mjs tests/share.test.mjs` (13). They include an
   end-to-end run of `collector/aggregate.py` on a synthetic registry whose curve, censoring counts and intervals are
   worked out by hand. Breaking the Kaplan-Meier step or the trading window makes them fail.
 - **Second forward test (14 Dec 2026): passed.** Pre-registered on 11 Dec in `analysis/PREREG_forward2.md`
