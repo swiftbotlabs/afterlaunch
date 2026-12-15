@@ -13,7 +13,8 @@ straight from Solana: only pump.fun launches can be listed from one create-only 
 Built for the Long Tail hackathon (CoinGecko API x Superteam), Analytics, Data & Media track. All code in this
 repository was written from 8 December 2026.
 
-Live: https://halflife.swiftbotlab.workers.dev
+Live: https://halflife.swiftbotlab.workers.dev (the address keeps the project's working name, Halflife, from before it
+was named Afterlaunch; same project, same code as this repository)
 Demo video: https://youtu.be/ZMRy88_Pt0Y
 
 **Run it in one command, no API key:**
@@ -87,6 +88,13 @@ goes up.
   06:48 UTC, pushed the same day: see the [activity log](https://github.com/swiftbotlabs/afterlaunch/activity)), before its
   data existed: pump.fun launches from 10 Dec 06:06 to 13 Dec 12:00 UTC, three pass/fail predictions. Run on 14 Dec at
   12:31 UTC on 137,593 tokens (every one with its 1-day reading), all three passed:
+
+  | First-hour traders | Still trading a day later | Share | 95% interval (Wilson) |
+  |---|---|---|---|
+  | under 10 | 298 of 95,069 | 0.31% | 0.28–0.35% |
+  | 10-49 | 758 of 34,304 | 2.21% | 2.06–2.37% |
+  | 50+ | 926 of 8,220 | 11.27% | 10.60–11.97% |
+
   1. Order: under 10 < 10-49 < 50+ held: 0.31% (0.28-0.35), 2.21% (2.06-2.37), 11.27% (10.60-11.97). PASS.
   2. Gap: the 50+ share is 36 times the under-10 share (more than ten times). PASS.
   3. The 95% Wilson intervals of the 50+ and under-10 groups do not overlap. PASS.
